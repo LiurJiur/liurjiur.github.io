@@ -3,15 +3,15 @@ import { avatar, caseArt } from "../extras/index.js";
 const prints = {
   "case-001": {
     cat: "小酒", sparkle: [171, 260], accent: [324, 228],
-    replies: [["curious", "你也听见铃声了吗？"], ["happy", "呼噜……再摸一下。"], ["surprised", "叮！是我的项圈。"]],
+    replies: [["curious", "你也听见铃声了吗？", "mew"], ["happy", "呼噜……再摸一下。", "chirp"], ["surprised", "叮！是我的项圈。", "jingle"]],
   },
   "case-002": {
     cat: "小流儿", sparkle: [270, 206], accent: [398, 24],
-    replies: [["sleepy", "唔……几点了？"], ["curious", "你闻到小鱼干了吗？"], ["happy", "下巴也要摸。"]],
+    replies: [["sleepy", "唔……几点了？", "meow"], ["curious", "你闻到小鱼干了吗？", "chirp"], ["happy", "下巴也要摸。", "mew"]],
   },
   "case-003": {
     cat: "小流儿", sparkle: [312, 207], accent: [66, 293],
-    replies: [["curious", "小心，别踩到爪印。"], ["happy", "晒过太阳，好暖和。"], ["surprised", "咦，花又落了！"]],
+    replies: [["curious", "小心，别踩到爪印。", "chirp"], ["happy", "晒过太阳，好暖和。", "meow"], ["surprised", "咦，花又落了！", "mew"]],
   },
 };
 
@@ -54,7 +54,7 @@ export function coverButton(id) {
 }
 
 // A cosmetic reaction only. Petting never changes an interview or a save.
-export function bindCover(root, id, solved) {
+export function bindCover(root, id, solved, playSound) {
   const button = root.querySelector(".cover-art");
   const image = button.querySelector("img");
   const fallback = () => {
@@ -69,7 +69,8 @@ export function bindCover(root, id, solved) {
   let clear;
   button.addEventListener("click", () => {
     clearTimeout(clear);
-    const [mood, line] = print.replies[turn++ % print.replies.length];
+    const [mood, line, cue] = print.replies[turn++ % print.replies.length];
+    playSound?.(cue);
     response.innerHTML = `<span class="pet-bubble">${avatar(print.cat, mood)}${line}<i aria-hidden="true">♥</i></span>`;
     clear = setTimeout(() => response.replaceChildren(), 2650);
   });

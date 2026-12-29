@@ -5,6 +5,7 @@ import { avatar, caseArt, extrasSummary, mountExtras } from "./extras/index.js";
 import { bindCover, coverButton, illustration } from "./ui/cover.js";
 import { inquiryView } from "./ui/inquiry.js";
 import { escapeHtml } from "./ui/format.js";
+import { createSoundPlayer } from "./ui/sound.js";
 import { validateSolution } from "./engine/solution-engine.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -21,6 +22,9 @@ let storage;
 try { storage = localStorage; } catch { /* Some private windows deny storage altogether. */ }
 const saveSession = createSaveSession(storage, engines, flagStorageFailure);
 let save = saveSession.initial;
+const sound = createSoundPlayer();
+window.addEventListener("pagehide", sound.stop);
+document.addEventListener("visibilitychange", () => { if (document.hidden) sound.stop(); });
 const investigation = () => inquiryView(caseCatalog, caseData, engine, save.cases);
 const extrasInfo = () => extrasSummary(save.extras, save.cases);
 let caseData;
@@ -90,7 +94,7 @@ const tutorials = {
     { selector: "[data-action=\"solve\"]", title: "提交最终推理", copy: "这里可以查看调查进度。收齐事实后，再选择答案并用 ↑↓ 排列事件。" },
   ],
   settings: [
-    { selector: "[data-action=\"settings\"]", title: "调整阅读与教学偏好", copy: "这里可以调整字号和动画；教学中心还可关闭自动教学或重置学习进度。" },
+    { selector: "[data-action=\"settings\"]", title: "调整游戏偏好", copy: "这里可以调整字号、音效和动画。点顶部的小喇叭也能随时静音。" },
   ],
 };
 
@@ -105,7 +109,7 @@ const tutorialCatalog = [
   ["board", "推理板", "当面对质、建立连线与核实关系"],
   ["hint", "渐进提示", "每个阶段有三层提示，可重复获取"],
   ["solve", "最终推理", "选择答案并用箭头排列事件"],
-  ["settings", "设置", "调整字号、动画和教学偏好"],
+  ["settings", "设置", "调整字号、音效和动画"],
 ];
 
 const getRecord = (id) => records.find((item) => item.id === id);
@@ -417,6 +421,20 @@ function updateChrome() {
   $("#concept-suggestions").innerHTML = state.discovered.map((concept) => `<option value="${escapeHtml(concept)}"></option>`).join("");
   document.documentElement.style.setProperty("--font-scale", save.preferences.settings.fontScale);
   document.body.classList.toggle("reduce-motion", save.preferences.settings.reducedMotion);
+  const { soundEnabled } = save.preferences.settings;
+  sound.setEnabled(soundEnabled);
+  const toggle = $(".sound-toggle");
+  toggle.setAttribute("aria-pressed", String(soundEnabled));
+  toggle.title = soundEnabled ? "关闭音效" : "开启音效";
+  const checkbox = $("#sound-enabled", modalContent);
+  if (checkbox) checkbox.checked = soundEnabled;
+}
+
+function setSound(enabled) {
+  save.preferences.settings.soundEnabled = enabled;
+  persist();
+  updateChrome();
+  if (enabled) sound.play("shortBell");
 }
 
 function toast(message) {
@@ -430,6 +448,7 @@ function toast(message) {
 }
 
 function announceUnlocks(ids) {
+  if (ids.length) sound.play("jingle");
   const visible = ids.filter((id) => !id.startsWith("SUM-"));
   if (visible.length) toast(`新解锁 ${visible.length} 条记录：${visible.map((id) => getRecord(id)?.title).join("、")}`);
   const summaries = ids.filter((id) => id.startsWith("SUM-"));
@@ -476,7 +495,7 @@ function setView(view) {
     mountExtras(workspace, {
       state: save.extras, cases: save.cases,
       save: (next) => { save.extras = next; persist(); return save.extras; },
-      exit: () => setView("inbox"), toast, relationship: investigation().relationship,
+      exit: () => setView("inbox"), toast, relationship: investigation().relationship, playSound: sound.play,
     });
   }
   workspace.scrollTop = 0;
@@ -509,7 +528,7 @@ function renderHome() {
       <button data-view="board"><b>推理板</b><small>${ready ? `${ready} 项调查等你继续` : "找证据 · 问猫咪 · 写猜想"}</small></button>
       <button data-view="extras"><b>猫宅日常</b><small>${extrasInfo().label}</small></button>
     </section>`;
-  bindCover(workspace, caseData.id, state.solved);
+  bindCover(workspace, caseData.id, state.solved, sound.play);
 }
 
 function renderRecords() {
@@ -528,6 +547,7 @@ function renderRecords() {
 function renderRecord(id) {
   const result = engine.openRecord(state, id);
   if (!result.opened) return toast("该记录尚未解锁。");
+  if (!state.read.includes(id) && !result.newIds.length) sound.play("paper");
   setState(result.state);
   changeView("record");
   announceUnlocks(result.newIds);
@@ -637,6 +657,7 @@ function talk(id, action, value) {
 function verify(index, base = state) {
   const result = engine.verifyLink(base, index);
   if (result.error) return toast(result.error);
+  if (result.review.status === "verified" && !base.proofs.includes(result.review.id)) sound.play("stamp");
   setState(result.state);
   refreshInquiry();
   inquiryReturnFocus = linkAction(index);
@@ -707,10 +728,11 @@ function showDonate() {
 }
 
 function showSettings() {
-  const lesson = inlineTutorial("settings", "按自己的习惯阅读", "字号和减少动画会立即生效。教学开关与重置入口在教学中心，也可以单独重开当前章节。");
+  const lesson = inlineTutorial("settings", "按自己的习惯阅读", "字号、音效和减少动画会立即生效。教学开关与重置入口在教学中心，也可以单独重开当前章节。");
   modalContent.innerHTML = `<div class="modal-inner"><div class="modal-head"><div><p class="eyebrow-dark">PREFERENCES</p><h2>终端设置</h2></div><button class="close-button" data-close aria-label="关闭">×</button></div>
     ${lesson}
     <label class="setting-row"><span><b>文字大小</b><br><small>立即应用到所有记录</small></span><select id="font-scale"><option value="0.9">较小</option><option value="1">标准</option><option value="1.12">较大</option><option value="1.25">特大</option></select></label>
+    <label class="setting-row"><span><b>游戏音效</b><br><small>摸猫、发现线索和解谜时播放短音效</small></span><input id="sound-enabled" type="checkbox" ${save.preferences.settings.soundEnabled ? "checked" : ""}></label>
     <label class="setting-row"><span><b>减少动画</b><br><small>关闭移动与过渡效果</small></span><input id="reduce-motion" type="checkbox" ${save.preferences.settings.reducedMotion ? "checked" : ""}></label>
     <div class="reset-actions"><button class="danger-button" data-action="reset-case">重新开始当前章节</button><button class="danger-button" data-action="reset-all">清除全部章节进度</button></div></div>`;
   modal.showModal();
@@ -768,6 +790,7 @@ function renderEventOrder() {
 }
 
 function finishGame() {
+  sound.play("closed");
   const presentation = caseData.presentation;
   const unlockedNext = caseCatalog.find((item) => item.unlock.caseId === caseData.id);
   modal.scrollTop = 0;
@@ -884,6 +907,7 @@ document.addEventListener("click", (event) => {
   if (target.dataset.filter) { currentFilter = target.dataset.filter; renderRecords(); }
   if (target.dataset.close !== undefined) modal.close();
   if (target.dataset.action === "home") setView("inbox");
+  if (target.dataset.action === "sound") return setSound(!save.preferences.settings.soundEnabled);
   if (target.dataset.action === "hint") showHint();
   if (target.dataset.action === "cases") showCases();
   if (target.dataset.action === "donate") showDonate();
@@ -906,7 +930,9 @@ document.addEventListener("click", (event) => {
   }
   if (target.dataset.action === "reset-all") {
     if (window.confirm("确定清除全部主案、猫咪印象和日常进度吗？此操作无法撤销。")) {
+      const { soundEnabled } = save.preferences.settings;
       save = createSave(engines);
+      save.preferences.settings.soundEnabled = soundEnabled;
       activateCase("case-001");
       toast("全部章节进度已清除。");
     }
@@ -972,6 +998,7 @@ modal.addEventListener("change", (event) => {
     return;
   }
   if (event.target.id === "font-scale") save.preferences.settings.fontScale = Number(event.target.value);
+  if (event.target.id === "sound-enabled") return setSound(event.target.checked);
   if (event.target.id === "reduce-motion") save.preferences.settings.reducedMotion = event.target.checked;
   if (event.target.id === "automatic-tutorial") save.preferences.tutorial.automatic = event.target.checked;
   persist();

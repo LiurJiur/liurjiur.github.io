@@ -39,6 +39,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: #5f9478; box-shadow: 0 0 0 5px #e2eee7; }
 .top-actions { display: flex; gap: 8px; white-space: nowrap; }
 .icon-button { border: 1px solid var(--line); background: var(--paper); border-radius: 9px; padding: 9px 12px; cursor: pointer; }
+.icon-button.sound-toggle { display: grid; place-items: center; padding: 0; min-width: 40px; color: var(--muted); }
+.sound-toggle[aria-pressed="true"] { color: var(--green); background: var(--green-soft); }
+.sound-toggle[aria-pressed="true"] .sound-off, .sound-toggle[aria-pressed="false"] .sound-waves { display: none; }
+.setting-row input[type="checkbox"] { flex: none; width: 20px; height: 20px; accent-color: var(--green); cursor: pointer; }
 kbd { border: 1px solid #cfc8bb; border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; background: white; font-size: .7rem; }
 
 .sidebar { grid-area: side; min-height: 0; overflow: auto; gap: 12px; padding: 18px 14px; background: #eae4d8; border-right: 1px solid var(--line); display: flex; flex-direction: column; }
@@ -259,11 +263,19 @@ kbd { border: 1px solid #cfc8bb; border-bottom-width: 2px; border-radius: 4px; p
   .case-option { display: grid; gap: 8px; padding: 13px; }
   .tutorial-actions { grid-template-columns: repeat(2, 1fr); }
 }
-@media (max-width: 359px) {
+@media (max-width: 389px) {
+  .icon-button { padding-inline: 7px; }
+}
+@media (max-width: 374px) {
   .brand strong { font-size: 12px; letter-spacing: .02em; }
+  .brand { gap: 4px; }
+  .brand-mark { width: 26px; height: 26px; }
   .topbar { gap: 4px; padding-inline: 7px; }
-  .icon-button { padding: 6px; }
+  .icon-button { padding: 6px; min-width: 40px; }
   .command-dock > button { padding-inline: 9px; }
+}
+@media (max-width: 339px) {
+  .brand strong { width: 4.4ch; font-size: 11px; white-space: normal; line-height: 1.12; text-align: center; }
 }
 @container (max-width: 635px) {
   .cover-art { position: relative; inset: auto; width: 100%; height: clamp(142px, 51cqi, 282px); }

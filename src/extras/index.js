@@ -52,6 +52,9 @@ export function mountExtras(container, options) {
     }
     state = result.state;
     save(state);
+    if (result.status === "read") options.playSound?.("paper");
+    if (result.status === "solved") options.playSound?.("stamp");
+    if (result.status === "ending") options.playSound?.("closed");
     return true;
   }
 
@@ -90,6 +93,11 @@ export function mountExtras(container, options) {
       return render(button);
     }
     if (!apply({ id: story.id, step: run.step, type, index, value: button.value })) return;
+    if (type === "pick") {
+      const choice = story.stages[run.step].options.find((item) => item.id === button.value);
+      if (choice?.label === "短铃") options.playSound?.("shortBell");
+      if (choice?.label === "长铃") options.playSound?.("longBell");
+    }
     if (type === "submit" || type === "restart") {
       folded.clear();
       return render();

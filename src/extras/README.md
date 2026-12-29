@@ -6,7 +6,7 @@
 
 ## 模块约定
 
-- `index.js` 的 `mountExtras(container, {state, save, cases, exit, relationship})` 只在挂载时访问 DOM，事件监听挂在新建的子容器上。主界面替换工作区即可离开。
+- `index.js` 的 `mountExtras(container, {state, save, cases, exit, relationship, playSound})` 只在挂载时访问 DOM，事件监听挂在新建的子容器上。主界面替换工作区即可离开。可选的 `playSound` 回调在首次阅读、选中铃声和核对成功时播放音效，静音不影响判定。
 - `engine.js` 的 `playExtra` 处理选项、线索、提示、拆信、判定和重玩。`normalizeExtras` 将进度限制为合法的页码、线索索引、选项和提示层级。`extrasSummary` 返回三件日常的收集进度，以及特别篇的解锁和结案状态。
 - `stories.js` 保存三个独立日常和五幕特别篇。新增一道题时要同时检查线索是否充分、错误反馈是否准确、答案是否唯一。
 - `views.js` 和 `styles.css` 渲染日常列表、调查、归档和明信片。角色问候读取主案中的印象；日常不增加主案提示次数，也不改动主案证据。

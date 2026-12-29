@@ -150,12 +150,26 @@ test("legacy saves migrate chapter progress and global preferences", () => {
   const loaded = loadSave(storage, engines);
   assert.ok(loaded.cases["case-001"].read.includes("REQ-01"));
   assert.deepEqual(loaded.cases["case-001"].collected, ["客厅"]);
-  assert.deepEqual(loaded.preferences.settings, legacy.settings);
+  assert.deepEqual(loaded.preferences.settings, { ...legacy.settings, soundEnabled: true });
   assert.deepEqual(loaded.preferences.tutorial, legacy.tutorial);
   assert.equal("settings" in loaded.cases["case-001"], false);
   assert.equal("tutorial" in loaded.cases["case-001"], false);
   assert.ok(storage.values.has(SAVE_KEY));
   assert.ok(storage.values.has(LEGACY_SAVE_KEY));
+});
+
+test("a muted save stays muted on reload and reset, pre-audio saves retain their progress", () => {
+  const save = createSave(engines);
+  save.cases["case-001"].read = ["REQ-01"];
+  const restore = () => loadSave(memoryStorage({ [SAVE_KEY]: JSON.stringify(save) }), engines);
+  delete save.preferences.settings.soundEnabled;
+  assert.equal(restore().preferences.settings.soundEnabled, true);
+  assert.ok(restore().cases["case-001"].read.includes("REQ-01"));
+  save.preferences.settings.soundEnabled = false;
+  assert.equal(restore().preferences.settings.soundEnabled, false);
+  assert.equal(resetCase(restore(), "case-001", engines.get("case-001")).preferences.settings.soundEnabled, false);
+  save.preferences.settings.soundEnabled = "bad";
+  assert.equal(restore().preferences.settings.soundEnabled, true);
 });
 
 test("resetting one chapter preserves other chapter progress and preferences", () => {

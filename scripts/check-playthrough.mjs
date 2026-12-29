@@ -22,6 +22,7 @@ async function coverFallback(browser, url) {
   page.setDefaultTimeout(5000);
   try {
     await page.route("**/case-001.jpg", (route) => route.abort());
+    await page.route("**/sounds/*.wav", (route) => route.abort());
     await page.goto(url);
     await page.locator("[data-tutorial-dismiss]").click();
     await page.locator(".cover-fallback .cat-case-art").waitFor();
@@ -30,7 +31,7 @@ async function coverFallback(browser, url) {
     assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
     await page.locator(".hero-actions .primary-button").click();
     await page.locator(".document-head").waitFor();
-    console.log("Offline cover fallback, keyboard and system reduced motion passed");
+    console.log("Missing illustrations and sound, keyboard and system reduced motion passed");
   } finally {
     await page.close();
   }
@@ -43,6 +44,20 @@ async function play(browser, url, width, height) {
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
   page.setDefaultTimeout(6000);
+  // Observe real media events while the browser handles loading and playback.
+  await page.addInitScript(() => {
+    window.cues = [];
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      const cue = { file: this.src.split("/").pop() };
+      window.cues.push(cue);
+      this.addEventListener("playing", () => { cue.started = true; }, { once: true });
+      return play.call(this);
+    };
+  });
+  const cues = () => page.evaluate(() => window.cues.map((item) => item.file));
+  const audible = (file) => page.waitForFunction((name) =>
+    window.cues.at(-1)?.file === name && window.cues.at(-1).started, file);
   const $ = (selector) => page.locator(selector);
   const tap = (selector) => mobile ? $(selector).first().tap() : $(selector).first().click();
   const nav = (view) => tap(`.nav-item[data-view="${view}"]`);
@@ -78,6 +93,7 @@ async function play(browser, url, width, height) {
     await photo.evaluate((image) => image.decode());
     assert.equal(await photo.evaluate((image) => image.naturalWidth / image.naturalHeight), 1.5);
     await tap(".cover-art");
+    await audible({ "case-001": "mew.wav", "case-002": "meow.wav", "case-003": "chirp.wav" }[id]);
     const first = await $(".pet-bubble").innerText();
     const mood = () => $(".pet-bubble .cat-portrait").getAttribute("data-expression");
     const beforeMood = await mood();
@@ -130,6 +146,7 @@ async function play(browser, url, width, height) {
     await link(left, right, relation);
     assert.equal(await $("#modal h2").innerText(), "关系已核实");
     assert.equal(await $(".review-result.verified .review-seal").count(), 1);
+    await audible("stamp.wav");
     await checkWidth("proof");
     await close();
   }
@@ -158,8 +175,10 @@ async function play(browser, url, width, height) {
     }
     // The opening order should fail. Move the last two cards back to the front.
     const submit = '#solve-form button[type="submit"]';
+    const beforeSubmit = await cues();
     await tap(submit);
     assert.match(await $("#solve-feedback").innerText(), /矛盾/);
+    assert.deepEqual(await cues(), beforeSubmit);
     const count = await $(".event-row").count();
     for (let to = 0; to < 2; ++to) {
       for (let index = count - 2 + to; index > to; --index) {
@@ -168,6 +187,7 @@ async function play(browser, url, width, height) {
     }
     await tap(submit);
     assert.equal((await current()).solved, true);
+    await audible("closed.wav");
     assert.equal(await $("#modal .ending-icon .cat-case-art").count(), 1);
     message(`${(await saved()).activeCaseId} solved, ${state.read.length} records read`);
   }
@@ -195,6 +215,21 @@ async function play(browser, url, width, height) {
     await page.setViewportSize({ width, height });
   }
   await checkWidth("home");
+  assert.deepEqual(await cues(), []);
+  await tap(".sound-toggle");
+  await page.reload();
+  assert.equal(await $(".sound-toggle").getAttribute("aria-pressed"), "false");
+  await tap(".cover-art");
+  assert.ok(await $(".pet-bubble").isVisible());
+  assert.deepEqual(await cues(), []);
+  await settings();
+  assert.equal(await $("#sound-enabled").isChecked(), false);
+  await $("#sound-enabled").check();
+  await audible("bell-short.wav");
+  await close();
+  await page.reload();
+  assert.equal(await $(".sound-toggle").getAttribute("aria-pressed"), "true");
+  assert.deepEqual(await cues(), []);
   await checkCover("case-001");
   await settings();
   await $("#reduce-motion").check();
@@ -204,6 +239,7 @@ async function play(browser, url, width, height) {
   await $("#reduce-motion").uncheck();
   await close();
   await tap('.hero-actions [data-open="REQ-01"]');
+  await audible("paper.wav");
   assert.equal(await $(".file-sticker .cat-case-art").count(), 1);
   await nav("records");
   await tap('.record-card[data-open="CHAT-01"]');
@@ -226,6 +262,7 @@ async function play(browser, url, width, height) {
   await link("REQ-01", "CHAT-01", "关联", "重新核对");
   assert.equal(await $("#modal h2").innerText(), "猜想已保存");
   assert.equal(await $(".review-seal").count(), 0);
+  assert.deepEqual(await cues(), [], "an unverified guess must stay quiet");
   await close();
   await $('[data-edit-link="0"]:focus').waitFor();
   page.once("dialog", (dialog) => dialog.accept());
@@ -236,6 +273,7 @@ async function play(browser, url, width, height) {
 
   await investigate("CHAT-01");
   await tap('.chat-speaker[data-search="小酒"]');
+  await audible("jingle.wav");
   await tap('.chat-speaker[data-search="小酒"]');
   await tap('.record-card[data-open="TEST-01"]');
   await investigate("客厅 REC-01 沙发底 REC-02");
@@ -367,16 +405,24 @@ async function play(browser, url, width, height) {
       const clues = await $('[data-extra="read"]').count();
       assert.ok(clues > 0);
       for (let i = 0; i < clues; ++i) await tap(`[data-extra="read"][value="${i}"]`);
-      for (const answer of answers) await tap(`[data-extra="pick"][value="${answer}"]`);
+      if (id === "feeder" && answers === stages[0]) await audible("paper.wav");
+      for (const answer of answers) {
+        await tap(`[data-extra="pick"][value="${answer}"]`);
+        if (id === "feeder" && answers === stages[0]) await audible(`bell-${answer}.wav`);
+        if (id === "case-007" && answer === "9") await audible("bell-short.wav");
+        if (id === "case-007" && answer === "7") await audible("bell-long.wav");
+      }
       if (id === "feeder" && answers === stages[0]) {
         await page.reload();
         await tap('.home-desk [data-view="extras"]');
         await tap(start);
       }
       await tap('[data-extra="submit"]');
+      if (answers !== stages.at(-1)) await audible("stamp.wav");
     }
     assert.equal((await saved()).extras.runs[id].completed, true);
     assert.ok(await $(".extra-postcard").isVisible());
+    await audible("closed.wav");
     if (id === "case-007") assert.equal(await $(".extra-reply strong").innerText(), "红球归家");
     await tap('[data-extra="hub"]');
   }
@@ -389,10 +435,12 @@ async function play(browser, url, width, height) {
   await tap('.home-desk [data-view="extras"]');
   assert.ok(await $('[data-extra="open"][value="case-007"]').isVisible());
   await tap('[data-extra="exit"]');
+  await tap(".sound-toggle");
   await settings();
   page.once("dialog", (dialog) => dialog.accept());
   await tap('[data-action="reset-all"]');
   await tap("[data-tutorial-dismiss]");
+  assert.equal(await $(".sound-toggle").getAttribute("aria-pressed"), "false");
   assert.equal(await $("#case-number").textContent(), "CASE #001");
   await tap('.home-desk [data-view="extras"]');
   const phrase = $('.extra-unlock [name="phrase"]');
@@ -421,6 +469,13 @@ async function twoTabs(browser, url) {
   await a.goto(url);
   await a.locator("[data-tutorial-dismiss]").click();
   await b.goto(url);
+  await b.locator('[data-action="settings"]:visible').first().click();
+  await a.locator(".sound-toggle").click();
+  await b.locator('.sound-toggle[aria-pressed="false"]').waitFor();
+  assert.equal(await b.locator("#sound-enabled").isChecked(), false);
+  await b.locator("#sound-enabled").check();
+  await a.locator('.sound-toggle[aria-pressed="true"]').waitFor();
+  await b.locator("#modal [data-close]").click();
   await b.locator('.nav-item[data-view="records"]').click();
   await a.locator('.hero-actions [data-open="REQ-01"]').click();
   await b.locator('.record-card[data-open="CHAT-01"]').click();

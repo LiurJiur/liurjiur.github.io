@@ -36,6 +36,7 @@ If instructions conflict or a choice would materially affect product behavior, s
 - `src/ui/`: presentation styles and templates. `cover.js` pairs local 3:2 artwork in `pics/case-*.jpg` with non-persistent pet reactions. The original inline case art doubles as the offline fallback. Escape player-written notes before rendering. Build the evidence map from the active board only, including unverified guesses.
 - `src/extras/`: independent daily stories and the crossover. Its public API exports `avatar`, `caseArt`, `normalizeExtras`, `extrasSummary` and `mountExtras`. See [the module guide](src/extras/README.md).
 - `test/`: Node built-in test suite.
+- `sounds/`: short local WAV effects. Register them in `src/ui/sound.js` for both browser playback and offline packaging. Trigger sounds only from player actions and keep all clues readable with audio disabled.
 - `scripts/`: local server, content validation, engine replay, optional browser checks and offline packaging.
 - `docs/`: game design, canonical story facts, and puzzle dependency documentation.
 

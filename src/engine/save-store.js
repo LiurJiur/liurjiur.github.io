@@ -6,7 +6,7 @@ export const SAVE_KEY = "cat-help-save-v2";
 export const LEGACY_SAVE_KEY = "cat-help-save";
 export const SCHEMA_VERSION = 2;
 
-export const createPreferences = () => ({ settings: { fontScale: 1, reducedMotion: false }, tutorial: { automatic: true, seen: [] } });
+export const createPreferences = () => ({ settings: { fontScale: 1, reducedMotion: false, soundEnabled: true }, tutorial: { automatic: true, seen: [] } });
 
 function sanitizePreferences(source = {}) {
   if (!source || typeof source !== "object") source = {};
@@ -16,6 +16,7 @@ function sanitizePreferences(source = {}) {
     settings: {
       fontScale: [0.9, 1, 1.12, 1.25].includes(source.settings?.fontScale) ? source.settings.fontScale : defaults.settings.fontScale,
       reducedMotion: source.settings?.reducedMotion === true,
+      soundEnabled: typeof source.settings?.soundEnabled === "boolean" ? source.settings.soundEnabled : defaults.settings.soundEnabled,
     },
     tutorial: {
       automatic: typeof tutorial.automatic === "boolean" ? tutorial.automatic : defaults.tutorial.automatic,

@@ -4,6 +4,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { soundFiles } from "../src/ui/sound.js";
 
 const require = createRequire(import.meta.url);
 let esbuild;
@@ -20,6 +21,7 @@ const entry = '<script type="module" src="./src/app.js"></script>';
 if (!source.includes(entry)) throw new Error("Check the game entry before creating an offline package.");
 const html = source.replace(entry, '<script src="./app.js"></script>');
 const assets = [
+  ...Object.values(soundFiles),
   "src/ui/cat-favicon.svg", "src/ui/styles.css", "src/ui/inquiry.css", "src/extras/styles.css",
   "pics/case-001.jpg", "pics/case-002.jpg", "pics/case-003.jpg",
   "pics/1751788324695_.pic_hd.jpg", "pics/1761788324696_.pic_hd.jpg",
