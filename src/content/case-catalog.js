@@ -7,6 +7,9 @@ export const casesById = new Map(caseCatalog.map((item) => [item.id, item]));
 
 export function isCaseUnlocked(caseData, cases) {
   if (caseData.unlock.type === "start") return true;
-  if (caseData.unlock.type === "case-solved") return Boolean(cases[caseData.unlock.caseId]?.solved);
+  if (caseData.unlock.type === "case-solved") {
+    const prior = cases[caseData.unlock.caseId];
+    return Boolean(prior?.solved || prior?.wasSolved);
+  }
   return false;
 }

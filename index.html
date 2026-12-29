@@ -8,13 +8,15 @@
     <title>CAT HELP：猫宅调查档案</title>
     <link rel="icon" href="./src/ui/cat-favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./src/ui/styles.css" />
+    <link rel="stylesheet" href="./src/ui/inquiry.css" />
+    <link rel="stylesheet" href="./src/extras/styles.css" />
   </head>
   <body>
     <a class="skip-link" href="#main-content">跳到调查内容</a>
     <div class="app-shell">
       <header class="topbar">
         <button class="brand" type="button" data-action="home" aria-label="返回调查首页">
-          <span class="brand-mark" aria-hidden="true">🐾</span>
+          <span class="brand-mark" aria-hidden="true"></span>
           <span><strong>CAT HELP</strong><small id="terminal-name">家庭调查终端</small></span>
         </button>
         <div class="case-status"><span class="pulse"></span><span id="case-status-copy">调查进行中</span><b id="progress-text">0%</b></div>
@@ -24,19 +26,22 @@
           <button type="button" class="icon-button support-button" data-action="donate" aria-label="打开打赏入口">打赏 ♡</button>
           <button type="button" class="icon-button" data-action="tutorial" aria-label="打开教学中心">教学</button>
           <button type="button" class="icon-button" data-action="settings" aria-label="打开设置">设置</button>
+          <button type="button" class="icon-button mobile-action" data-action="more" aria-label="打开更多选项">更多</button>
         </div>
       </header>
 
       <aside class="sidebar" aria-label="调查导航">
         <nav class="primary-nav">
-          <button class="nav-item active" data-view="inbox"><span>⌂</span>调查首页</button>
+          <button class="nav-item active" data-view="inbox"><span>⌂</span>首页</button>
           <button class="nav-item" data-view="records"><span>▤</span>记录库 <b id="unread-badge" class="badge">5</b></button>
-          <button class="nav-item" data-view="map"><span>⌘</span>宅邸地图</button>
-          <button class="nav-item" data-view="timeline"><span>◷</span>已知时间线</button>
-          <button class="nav-item" data-view="notes"><span>✦</span>调查笔记</button>
+          <button class="nav-item" data-view="board"><span>◇</span>推理板 <b id="board-badge" class="badge" hidden>0</b></button>
+          <button class="nav-item" data-view="map"><span>⌘</span>地图</button>
+          <button class="nav-item" data-view="timeline"><span>◷</span>时间线</button>
+          <button class="nav-item" data-view="notes"><span>✦</span>笔记</button>
+          <button class="nav-item" data-view="extras"><span>☀</span>猫宅日常</button>
         </nav>
         <div class="case-card">
-          <div class="case-illustration" aria-hidden="true"><span class="cat-ears">▲　▲</span><span class="cat-face">● ᴥ ●</span></div>
+          <div class="case-illustration" aria-hidden="true"></div>
           <p class="eyebrow" id="case-number">CASE #001</p>
           <h2 id="case-title">玩具球失踪事件</h2>
           <div class="progress-track"><span id="progress-bar"></span></div>
@@ -65,9 +70,10 @@
 
       <form id="command-form" class="command-dock" autocomplete="off">
         <label for="command-input"><span class="prompt-mark">›</span><span class="sr-only">输入命令或关键词</span></label>
-        <input id="command-input" name="command" placeholder="输入关键词，例如“小酒”或“客厅”" list="concept-suggestions" />
+        <input id="command-input" name="command" aria-label="输入命令或关键词" placeholder="输入关键词，例如“小酒”或“客厅”" maxlength="120" list="concept-suggestions" />
         <datalist id="concept-suggestions"></datalist>
         <button type="submit">检索</button>
+        <button type="button" class="mobile-action mobile-solve" data-action="solve">结案</button>
         <p><kbd>/</kbd> 聚焦输入　<kbd>↑</kbd><kbd>↓</kbd> 历史　输入 <code>help</code> 查看命令</p>
       </form>
     </div>
@@ -82,7 +88,7 @@
         <p id="tutorial-copy"></p>
         <div class="tutorial-actions">
           <button type="button" class="text-button" data-tutorial-skip>跳过本节</button>
-          <span></span>
+          <button type="button" class="text-button" data-tutorial-dismiss>关闭自动教学</button>
           <button type="button" class="secondary-button" data-tutorial-prev>上一步</button>
           <button type="button" class="primary-button" data-tutorial-next>下一步</button>
         </div>

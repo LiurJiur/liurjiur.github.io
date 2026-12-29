@@ -1,3 +1,5 @@
+import { relations } from "../src/engine/inquiry.js";
+import { replayCase } from "./replay-case.mjs";
 import { caseCatalog } from "../src/content/case-catalog.js";
 import { createCaseEngine, normalize } from "../src/engine/game-engine.js";
 
@@ -52,16 +54,40 @@ for (const caseData of caseCatalog) {
   }
 
   const engine = createCaseEngine(caseData);
-  let state = engine.createInitialState();
-  let previous = "";
-  for (let pass = 0; pass < 100; pass += 1) {
-    for (const id of [...state.unlocked]) state = engine.openRecord(state, id).state;
-    for (const concept of [...state.discovered]) state = engine.search(state, concept).state;
-    for (const item of caseData.records.filter((record) => record.puzzle && state.read.includes(record.id))) state = engine.search(state, item.puzzle.answer).state;
-    const signature = `${state.unlocked.length}/${state.read.length}/${state.discovered.length}/${state.confirmedFacts.length}`;
-    if (signature === previous) break;
-    previous = signature;
+  const references = [...caseData.interviews.flatMap((item) => [item.id, item.source, item.evidence]),
+    caseData.proof.left, caseData.proof.right, ...caseData.profiles.flatMap((item) => item.observations.map((update) => update.record))];
+  for (const reference of references) if (!recordIds.includes(reference)) errors.push(`${prefix} Unknown investigation record: ${reference}`);
+  if (!factIds.includes(caseData.proof.id)) errors.push(`${prefix} Unknown proof target: ${caseData.proof.id}`);
+  const residents = new Set(caseData.profiles.map((profile) => profile.name));
+  for (const profile of caseData.profiles) {
+    for (const note of profile.observations) {
+      const source = caseData.records.find((record) => record.id === note.record);
+      if (!source?.concepts.includes(profile.name)) errors.push(`${prefix} Missing keyword ${profile.name} on ${note.record}.`);
+    }
   }
+  for (const item of caseData.interviews) {
+    const source = caseData.records.find((record) => record.id === item.source);
+    if (!residents.has(item.witness)) errors.push(`${prefix} Unknown witness: ${item.witness}`);
+    if (!source?.body.replace(/[\[\]*]/g, "").includes(item.quote)) errors.push(`${prefix} Quote does not match ${item.source}.`);
+  }
+  for (const [id, memory] of Object.entries(caseData.memories)) {
+    if (!recordIds.includes(id) || !residents.has(memory.witness)) errors.push(`${prefix} Invalid memory: ${id}`);
+  }
+  const pairs = new Set();
+  const dialoguePairs = caseData.interviews.map((item) => ({ ...item, left: item.source, right: item.evidence }));
+  for (const pair of [caseData.proof, ...dialoguePairs, ...caseData.connections]) {
+    const key = [pair.left, pair.right].sort().join("/");
+    if (pairs.has(key)) errors.push(`${prefix} Duplicate evidence pair: ${key}`);
+    if (pair.left === pair.right || !recordIds.includes(pair.left) || !recordIds.includes(pair.right)) errors.push(`${prefix} Invalid pair: ${key}`);
+    if (!relations.includes(pair.relation) || !pair.finding) errors.push(`${prefix} Incomplete finding: ${key}`);
+    pairs.add(key);
+  }
+  const state = replayCase(engine);
+  for (const item of caseData.interviews) {
+    if (!caseData.profiles.some((profile) => profile.name === item.witness)) errors.push(`${prefix} Unknown witness: ${item.witness}`);
+    if (!state.interviews[item.id]?.resolved) errors.push(`${prefix} Unreachable interview: ${item.id}`);
+  }
+  if (!state.proofs.includes(caseData.proof.id)) errors.push(`${prefix} Unreachable proof: ${caseData.proof.id}`);
   const unreachable = caseData.records.filter((item) => item.id !== "END-01" && !state.unlocked.includes(item.id));
   if (unreachable.length) errors.push(`${prefix} Unreachable records: ${unreachable.map((item) => item.id).join(", ")}`);
   for (const id of caseData.solution.requiredFacts) if (!state.confirmedFacts.includes(id)) errors.push(`${prefix} Unreachable required fact: ${id}`);

@@ -2,7 +2,7 @@
 
 ## 1. 目标
 
-在保留现有第一章行为和存档的前提下，让每个章节拥有独立的内容、解锁状态、提示、最终推理与结算文案。章节之间只共享用户设置、教学进度和角色基础身份，不共享调查概念或已确认事实。
+在保留现有第一章行为和存档的前提下，让每个章节拥有独立的内容、解锁状态、提示、最终推理与结算文案。章节之间共享设置、教学、角色基础身份和猫咪印象。调查概念、已确认事实与个人猜想保存在各自章节中。
 
 最初的单案件实现存在以下多章节阻碍：
 
@@ -13,34 +13,31 @@
 - 首页、侧栏、结案弹窗和统计文案写死 `CASE #001` 与红球案件内容。
 - 内容校验脚本只验证单个 `game-data.js`。
 
-> 状态更新：当前仓库已经拥有 `case-catalog.js`、案件绑定引擎、`save-store.js`、`solution-engine.js` 和可运行的 `case-001`、`case-002`；校验脚本也已按案件遍历。第三章应沿用现有案件接口增量接入，不再重复执行第一、二阶段迁移。
+> 三个主案均可独立调查。现行对质、连线和重开规则见[调查规则与复测路线](inquiry-guide.md)，日常及联动事件见[番外模块](../src/extras/README.md)。下文中的实现顺序保留为历史设计参考。
 
-## 2. 当前结构与第三章目标
+## 2. 当前结构
 
 ```text
 src/
 ├── content/
 │   ├── case-catalog.js
-│   ├── game-data.js        # 第一章旧内容数据，暂由 case-001 包装
+│   ├── game-data.js       # 第一案基础记录
+│   ├── residents.js       # 稳定角色特征和别名
 │   └── cases/
-│       ├── case-001/
-│       │   └── index.js
-│       ├── case-002/
-│       │   └── index.js
-│       └── case-003/
-│           └── index.js
+│       └── case-00N/      # 每章各有 index.js、inquiry.js
 ├── engine/
 │   ├── game-engine.js
+│   ├── inquiry.js
 │   ├── save-store.js
 │   └── solution-engine.js
+├── extras/                # 日常、特别篇、头像与插画
 ├── ui/
+│   ├── format.js
+│   ├── inquiry.js
+│   ├── inquiry.css
 │   └── styles.css
 └── app.js
 ```
-
-第三章先按已经建立的单文件案件模式实现 `case-003/index.js`，与第二章保持一致。若单个案件文件后续明显影响维护，再统一把三个案件拆成 `records.js`、`profiles.js` 和 `solution.js`；不要只为第三章建立一套不同目录。
-
-共享角色代码目前尚未独立建立。第三章接入时可以先在案件内声明五名角色，同时以[角色设定基准](./character-bible.md)约束稳定外貌；等跨章头像或角色主页真正需要复用时，再提取 `content/shared/characters.js`。
 
 ## 3. 案件数据契约
 
@@ -62,7 +59,10 @@ export const case001 = {
     endingTitle: "球找到了！",
     endingBody: "……"
   },
-  starterConcepts: ["小酒", "客厅", "红色铃铛球"],
+  interviews,
+  proof,
+  connections,
+  memories,
   records,
   aliases,
   profiles,
@@ -124,7 +124,8 @@ export function createCaseEngine(caseData) {
 - `confirmedFacts`
 - `hints`、`hintCount`
 - `history`
-- `solved`
+- `solved`、`wasSolved`
+- `board`、`proofs`、`interviews`、`impressions`
 - `startedAt`、`solvedAt`
 
 以下状态应为全局偏好：
@@ -208,7 +209,7 @@ puzzle: {
 
 ## 6. 存档结构与迁移
 
-新存档建议使用新键 `cat-help-save-v2`：
+存档键为 `cat-help-save-v2`。示例省略部分章节和日常事件的进度字段。
 
 ```js
 {
@@ -218,6 +219,7 @@ puzzle: {
     settings: { fontScale: 1, reducedMotion: false },
     tutorial: { automatic: true, seen: [] }
   },
+  extras: { version: 1, unlocked: false, runs: {} },
   cases: {
     "case-001": {
       contentVersion: 1,
@@ -227,6 +229,11 @@ puzzle: {
       collected: [],
       searched: [],
       confirmedFacts: [],
+      board: [],
+      proofs: [],
+      interviews: {},
+      impressions: {},
+      wasSolved: false,
       hints: {},
       hintCount: 0,
       history: [],
@@ -248,8 +255,8 @@ puzzle: {
 
 “清除存档”应拆成两个操作：
 
-- 重新开始当前章节。
-- 清除全部章节进度。
+- 重新开始当前章节。保留曾经的结案资格、猫咪印象和番外进度。
+- 清除全部章节进度，同时重置印象、日常进度与偏好。
 
 两者都继续使用明确的确认提示。
 
@@ -268,21 +275,9 @@ puzzle: {
 
 ## 8. 角色数据边界
 
-`shared/characters.js` 只保存跨章稳定身份：
+`src/content/residents.js` 保存角色稳定身份与性格，视觉特征见[角色设定基准](character-bible.md)。`src/extras/avatars.js` 统一提供带表情的头像。
 
-```js
-{
-  id: "cat-066",
-  name: "66",
-  aliases: ["六六"],
-  coat: "布偶",
-  relation: "邻居弟弟"
-}
-```
-
-共享角色表还应保存跨章节不得漂移的视觉特征，例如小流儿的蓝黄异瞳、小酒儿的黄眼睛与肌肉体型，以及第三章三姐妹的毛色、服装和身体特征。完整基准见[角色设定基准](./character-bible.md)。角色在某章的嫌疑、秘密和证词不进入共享表。
-
-每章的 `profiles` 保存当章才允许玩家知道的描述、秘密与解锁条件。这样既能复用头像和称呼，也不会因为第一章已解锁角色档案而提前泄露第二章事实。
+各章 `profiles` 声明 `observations`。每项观察引用一条记录，玩家阅读该记录后才会出现。即便旧存档缺失对应人名关键词，读过观察来源也能显示对应档案。`src/engine/inquiry.js` 按案件顺序读取前章的猫咪印象，同名角色可在不同案件给出不同回应。
 
 ## 9. 校验与测试改造
 
@@ -290,7 +285,7 @@ puzzle: {
 
 - 记录、事实、事件卡、问题 ID 唯一性检查。
 - 解锁条件引用完整性检查。
-- 从初始记录开始的概念可达性模拟。
+- 从初始记录模拟概念传播、解题、出示证据与手动核实关键连线。
 - 必要事实与结案记录可达性检查。
 - 最终答案引用有效性检查。
 - 未发现词不作为唯一通关路径。

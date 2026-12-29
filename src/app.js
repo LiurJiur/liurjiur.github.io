@@ -1,6 +1,9 @@
 import { caseCatalog, casesById, isCaseUnlocked } from "./content/case-catalog.js";
 import { createCaseEngine, normalize } from "./engine/game-engine.js";
-import { loadSave, resetCase, saveGame, SAVE_KEY } from "./engine/save-store.js";
+import { createSave, createSaveSession, resetCase, SAVE_KEY } from "./engine/save-store.js";
+import { avatar, caseArt, extrasSummary, mountExtras } from "./extras/index.js";
+import { inquiryView } from "./ui/inquiry.js";
+import { escapeHtml } from "./ui/format.js";
 import { validateSolution } from "./engine/solution-engine.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -13,7 +16,12 @@ const tutorialLayer = $("#tutorial-layer");
 const tutorialFocus = $("#tutorial-focus");
 const tutorialCard = $("#tutorial-card");
 const engines = new Map(caseCatalog.map((caseData) => [caseData.id, createCaseEngine(caseData)]));
-let save = loadSave(localStorage, engines);
+let storage;
+try { storage = localStorage; } catch { /* Some private windows deny storage altogether. */ }
+const saveSession = createSaveSession(storage, engines, flagStorageFailure);
+let save = saveSession.initial;
+const investigation = () => inquiryView(caseCatalog, caseData, engine, save.cases);
+const extrasInfo = () => extrasSummary(save.extras, save.cases);
 let caseData;
 let engine;
 let state;
@@ -41,6 +49,7 @@ let solveOrder = scrambledEvents();
 let tutorialSession = null;
 let tutorialTimer = null;
 let tutorialReturnFocus = null;
+let inquiryReturnFocus = null;
 
 const tutorials = {
   home: [
@@ -67,13 +76,17 @@ const tutorials = {
     { selector: ".timeline, .empty-state", title: "只看已确认事实", copy: "时间线只收录被多条证据互相印证的事实。空白时继续阅读证词、现场和设备日志即可。" },
   ],
   notes: [
-    { selector: ".profile-grid, .empty-state", title: "系统自动整理笔记", copy: "读到新角色后，档案会自动出现；下方概念也可以点击收集或再次检索。" },
+    { selector: ".profile-grid, .empty-state", title: "档案随调查更新", copy: "档案起初只介绍性格。读到新线索后，档案会补充带编号的观察，点击编号可重读原文。" },
+  ],
+  board: [
+    { selector: ".board-section", title: "听猫把话说完", copy: "读过证词和相关记录后，选择证据当面追问。记得读新的证词，才会写进调查笔记。" },
+    { selector: "[data-new-link]", title: "连起两份记录", copy: "挑选两条已读记录，标明关系，写下猜想。每案都有一条关键连线需要你亲自核实。" },
   ],
   hint: [
     { selector: "[data-action=\"hint\"]", title: "需要时再获取提示", copy: "每个调查阶段有方向、关键词和具体操作三层提示。使用提示不会影响结局。" },
   ],
   solve: [
-    { selector: "[data-action=\"solve\"]", title: "提交最终推理", copy: "选择每道题的答案，并用 ↑↓ 排列事件。核心事实未集齐时可以先预览，但不能提交。" },
+    { selector: "[data-action=\"solve\"]", title: "提交最终推理", copy: "这里可以查看调查进度。收齐事实后，再选择答案并用 ↑↓ 排列事件。" },
   ],
   settings: [
     { selector: "[data-action=\"settings\"]", title: "调整阅读与教学偏好", copy: "这里可以调整字号和动画；教学中心还可关闭自动教学或重置学习进度。" },
@@ -88,23 +101,112 @@ const tutorialCatalog = [
   ["map", "宅邸地图", "点击房间并理解移动路线"],
   ["timeline", "已知时间线", "区分证词和已确认事实"],
   ["notes", "调查笔记", "查看角色和已发现概念"],
+  ["board", "推理板", "当面对质、建立连线与核实关系"],
   ["hint", "渐进提示", "每个阶段有三层提示，可重复获取"],
   ["solve", "最终推理", "选择答案并用箭头排列事件"],
   ["settings", "设置", "调整字号、动画和教学偏好"],
 ];
 
-const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[char]);
 const getRecord = (id) => records.find((item) => item.id === id);
 const unlockedRecords = () => records.filter((item) => state.unlocked.includes(item.id));
 const unreadRecords = () => state.unlocked.filter((id) => !state.read.includes(id) && id !== "SYS-00");
 const isConceptCollected = (concept) => state.collected.includes(engine.resolveConcept(concept));
 const conceptStateClass = (concept) => isConceptCollected(concept) ? " collected" : "";
 
+function flagStorageFailure() {
+  const status = $("#save-status");
+  if (!status.dataset.failed) toast("浏览器未能保存进度，关闭页面后本次调查可能丢失。");
+  status.dataset.failed = "1";
+  status.textContent = "本次进度仅保留在当前页面";
+}
+
 function persist() {
   save.cases[caseData.id] = state;
-  saveGame(localStorage, save);
   const status = $("#save-status");
-  status.textContent = "● 进度已自动保存";
+  try {
+    if (!saveSession.write(save)) {
+      // A second tab wrote between the input event and this commit.
+      queueMicrotask(() => receiveProgress(true));
+      return;
+    }
+    delete status.dataset.failed;
+    status.textContent = "● 进度已自动保存";
+  } catch {
+    flagStorageFailure();
+  }
+}
+
+function receiveProgress(conflict = false) {
+  const next = saveSession.poll();
+  if (!next) return false;
+  const keepCase = isCaseUnlocked(caseData, next.cases);
+  const incoming = next.cases[caseData.id];
+  const reset = !keepCase || state.read.some((id) => !incoming.read.includes(id))
+    || state.collected.some((id) => !incoming.collected.includes(id)) || (state.solved && !incoming.solved);
+  const boardChanged = JSON.stringify(state.board) !== JSON.stringify(incoming.board)
+    || JSON.stringify(state.proofs) !== JSON.stringify(incoming.proofs);
+  const trace = modal.open && $("[data-trace-picker]", modalContent);
+  const form = modal.open && $("#link-form", modalContent);
+  const editing = form && state.board[Number(form.dataset.index)];
+  const refreshExtras = currentView === "extras" && (
+    JSON.stringify(save.extras) !== JSON.stringify(next.extras)
+    || extrasInfo().unlocked !== extrasSummary(next.extras, next.cases).unlocked
+    || caseCatalog.some(({ id }) => JSON.stringify(save.cases[id].impressions) !== JSON.stringify(next.cases[id].impressions))
+  );
+  save = next;
+  bindCase(keepCase ? caseData.id : next.activeCaseId);
+  historyIndex = state.history.length;
+  updateChrome();
+  if (!conflict && !reset && boardChanged && trace && state.board.length) {
+    refreshInquiry();
+    inquiryReturnFocus = $(".trace-button", workspace);
+    const remains = state.board.some(({ left, right }) => left === trace.value || right === trace.value);
+    followEvidence(remains ? trace.value : "");
+    return true;
+  }
+  if (!conflict && !reset && boardChanged && form) {
+    // Another tab can insert a link at the front. Never apply a draft to
+    // whatever now happens to occupy its old index.
+    const index = editing ? state.board.findIndex((link) => link.left === editing.left && link.right === editing.right
+      && link.relation === editing.relation && link.note === editing.note) : -1;
+    form.dataset.index = String(index);
+    if (editing && index < 0) {
+      $(".form-message", form).textContent = "另一页已更改或删除这条连线。草稿仍在，保存时会尝试新建连线。";
+    }
+    refreshInquiry();
+    inquiryReturnFocus = linkAction(index);
+    return false;
+  }
+  if (conflict || reset || refreshExtras || (boardChanged && (currentView === "board" || modal.open))) {
+    tutorialSession = null;
+    tutorialLayer.hidden = true;
+    currentRecordId = null;
+    solveOrder = scrambledEvents();
+    setView(reset ? "inbox" : refreshExtras ? "extras" : "board");
+    toast(conflict ? "另一页刚刚更新了进度，已同步。请重新执行刚才的操作。" : "已同步另一页的调查进度。");
+    return true;
+  }
+  if (!modal.open && !tutorialSession) {
+    if (currentView === "records") renderRecords();
+    if (currentView === "inbox") renderHome();
+    if (currentView === "notes") renderNotes();
+    if (currentView === "timeline") renderTimeline();
+    if (currentView === "board" || currentView === "record") refreshInquiry();
+  }
+  return false;
+}
+
+window.addEventListener("storage", (event) => {
+  if (event.key === SAVE_KEY || event.key === null) receiveProgress();
+});
+// Storage events can arrive late when a background page was suspended.
+for (const type of ["click", "submit", "change"]) {
+  document.addEventListener(type, (event) => {
+    if (receiveProgress()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
 }
 
 function setState(next) {
@@ -141,9 +243,9 @@ function positionTutorial() {
     tutorialCard.style.transform = "translate(-50%, -50%)";
     return;
   }
-  target.scrollIntoView({ block: "nearest", behavior: save.preferences.settings.reducedMotion ? "auto" : "smooth" });
+  target.scrollIntoView({ block: "nearest", behavior: "instant" });
   requestAnimationFrame(() => {
-    if (!tutorialSession) return;
+    if (!tutorialSession || tutorials[tutorialSession.topic][tutorialSession.index] !== step) return;
     const rect = target.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) {
       tutorialFocus.hidden = true;
@@ -160,12 +262,15 @@ function positionTutorial() {
     tutorialFocus.style.width = `${Math.min(innerWidth - 10, rect.width + padding * 2)}px`;
     tutorialFocus.style.height = `${Math.min(innerHeight - 10, rect.height + padding * 2)}px`;
     tutorialCard.style.transform = "none";
-    const cardWidth = Math.min(370, innerWidth - 24);
-    const left = Math.min(Math.max(12, rect.left), innerWidth - cardWidth - 12);
-    const placeBelow = rect.bottom + 210 < innerHeight || rect.top < 230;
+    const card = tutorialCard.getBoundingClientRect();
+    const left = Math.max(12, Math.min(rect.left, innerWidth - card.width - 12));
+    const below = rect.bottom + 16;
+    const above = rect.top - card.height - 16;
+    const maxTop = innerHeight - card.height - 12;
+    const preferred = below <= maxTop || (above < 12 && innerHeight - rect.bottom > rect.top) ? below : above;
     tutorialCard.style.left = `${left}px`;
-    tutorialCard.style.top = placeBelow ? `${Math.min(innerHeight - 190, rect.bottom + 16)}px` : "auto";
-    tutorialCard.style.bottom = placeBelow ? "auto" : `${Math.max(12, innerHeight - rect.top + 16)}px`;
+    tutorialCard.style.top = `${Math.max(12, Math.min(preferred, maxTop))}px`;
+    tutorialCard.style.bottom = "auto";
   });
 }
 
@@ -210,8 +315,20 @@ function showTutorialCenter() {
   modal.showModal();
 }
 
-function formatBody(body) {
+function formatBody(body, chat = false) {
+  const view = chat ? investigation() : null;
   return body.trim().split(/\n\n+/).map((paragraph) => {
+    const speaker = chat && paragraph.match(/^\*\*(?:(\d\d:\d\d)\s+)?([^：*]+)：\*\*\s*([\s\S]+)$/);
+    if (speaker && profiles.some((profile) => profile.name === speaker[2])) {
+      const [, time, name, speech] = speaker;
+      const { mood } = view.relationship(name);
+      return `<div class="chat-line">
+        <button type="button" class="chat-speaker${conceptStateClass(name)}" data-search="${escapeHtml(name)}">
+          <span>${avatar(name, name === "松花" && mood === "neutral" ? "sleepy" : mood)}</span>${escapeHtml(name)}
+        </button>
+        <div>${time ? `<time>${time}</time>` : ""}${formatBody(speech)}</div>
+      </div>`;
+    }
     let output = escapeHtml(paragraph);
     output = output.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
     output = output.replace(/\[([^\]]+)\]/g, (_, concept) => `<button type="button" class="concept-link${conceptStateClass(concept)}" data-search="${escapeHtml(concept)}">${escapeHtml(concept)}</button>`);
@@ -227,7 +344,8 @@ function recordIcon(type) {
 function renderPuzzle(item) {
   if (!item.puzzle) return "";
   const puzzle = item.puzzle;
-  const solved = puzzle.unlocks.every((id) => state.unlocked.includes(id));
+  const unlocked = puzzle.unlocks.every((id) => state.unlocked.includes(id));
+  const solved = unlocked && state.searched.includes(puzzle.answer);
   if (solved) return `<section class="puzzle-panel solved"><p class="puzzle-kicker">TRACE CONFIRMED</p><h2>图形推理已经完成</h2><p>${escapeHtml(puzzle.success)}</p></section>`;
   const hints = puzzle.hints?.length ? `<details class="puzzle-hints"><summary>查看三级提示</summary><ol>${puzzle.hints.map((hint) => `<li>${escapeHtml(hint)}</li>`).join("")}</ol></details>` : "";
   let challenge = "";
@@ -257,6 +375,7 @@ function renderPuzzle(item) {
   }
   const textInput = ["order", "choice"].includes(puzzle.type) ? "" : `<label class="sr-only" for="puzzle-answer-${escapeHtml(item.id)}">输入答案</label><input id="puzzle-answer-${escapeHtml(item.id)}" name="answer" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="输入四位密码" required>`;
   return `<section class="puzzle-panel"><p class="puzzle-kicker">${escapeHtml(puzzle.kicker || "PAW-CODE LOCK")}</p><h2>${escapeHtml(puzzle.title || "解开四位密码")}</h2>
+    ${unlocked ? "<p>这份记录已通过其他线索解锁。你仍可完成这道独立挑战。</p>" : ""}
     <form class="puzzle-form puzzle-form-${escapeHtml(puzzle.type || "code")}" data-puzzle="${escapeHtml(item.id)}">${challenge}<p>${escapeHtml(puzzle.prompt)}</p>${hints}<div class="puzzle-submit">${textInput}<button class="primary-button" type="submit">核对并解锁</button></div></form>
     <p class="puzzle-feedback" role="status" aria-live="polite"></p></section>`;
 }
@@ -269,6 +388,12 @@ function updateChrome() {
   $("#case-stats").textContent = `已读 ${state.read.length} / ${records.length} 条记录`;
   $("#case-number").textContent = `CASE #${caseData.number}`;
   $("#case-title").textContent = caseData.title;
+  $(".case-illustration").innerHTML = avatar(caseData.presentation.mascot, state.solved ? "happy" : "curious");
+  const readyCount = investigation().ready;
+  $("#board-badge").textContent = readyCount;
+  $("#board-badge").hidden = !readyCount;
+  $(".mobile-solve").classList.toggle("complete", !state.solved && confirmed.length === facts.length);
+  commandInput.placeholder = caseData.presentation.placeholder;
   $("#case-status-copy").textContent = state.solved ? caseData.presentation.solvedCopy : caseData.presentation.activeCopy;
   $("#terminal-name").textContent = `${caseData.title} · 家庭终端`;
   $("#unread-badge").textContent = unreadRecords().length;
@@ -276,7 +401,8 @@ function updateChrome() {
   $("#facts-count").textContent = `${confirmed.length} / ${facts.length}`;
   $("#facts-list").innerHTML = facts.map((fact, index) => {
     const done = state.confirmedFacts.includes(fact.id);
-    return `<li class="${done ? "done" : ""}"><i>${done ? "✓" : index + 1}</i><span><b>${done ? escapeHtml(fact.title) : "待确认事实"}</b>${done ? escapeHtml(fact.detail) : "继续交叉核对记录"}</span></li>`;
+    const { count, total } = engine.factProgress(state, fact);
+    return `<li class="${done ? "done" : ""}"><i>${done ? "✓" : index + 1}</i><span><b>${escapeHtml(done ? fact.title : fact.question)}</b>${done ? escapeHtml(fact.detail) : `已满足 ${count} / ${total} 项条件`}</span></li>`;
   }).join("");
   const concepts = state.discovered.slice(-12).reverse();
   $("#recent-concepts").innerHTML = concepts.length ? concepts.map((concept) => `<button class="chip${conceptStateClass(concept)}" data-search="${escapeHtml(concept)}">${escapeHtml(concept)}</button>`).join("") : "<small>阅读记录后，关键词会出现在这里。</small>";
@@ -291,7 +417,9 @@ function toast(message) {
   const element = document.createElement("div");
   element.className = "toast";
   element.textContent = message;
-  $("#toast-region").append(element);
+  const region = $("#toast-region");
+  if (region.childElementCount >= 2) region.firstElementChild.remove();
+  region.append(element);
   setTimeout(() => element.remove(), 3500);
 }
 
@@ -302,14 +430,49 @@ function announceUnlocks(ids) {
   if (summaries.length) toast(`证据互相印证，生成 ${summaries.length} 条阶段结论。`);
 }
 
-function setView(view) {
+function changeView(view) {
+  clearTimeout(tutorialTimer);
   currentView = view;
-  $$(".nav-item").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
+  $("#toast-region").replaceChildren();
+  if ($("#save-status").dataset.failed) toast("浏览器未能保存进度，关闭页面后本次调查可能丢失。");
+  document.body.classList.toggle("in-extras", view === "extras");
+  const highlighted = view === "record" || view === "search" ? "records" : view;
+  $$(".nav-item").forEach((button) => {
+    button.classList.toggle("active", button.dataset.view === highlighted);
+    if (button.dataset.view === highlighted) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+}
+
+function activateCase(id) {
+  bindCase(id);
+  currentRecordId = null;
+  currentFilter = "全部";
+  commandInput.value = "";
+  solveOrder = scrambledEvents();
+  historyIndex = state.history.length;
+  persist();
+  updateChrome();
+  setView("inbox");
+}
+
+function setView(view) {
+  if (modal.open) modal.close();
+  changeView(view);
   if (view === "inbox") renderHome();
   if (view === "records") renderRecords();
   if (view === "map") renderMap();
   if (view === "timeline") renderTimeline();
   if (view === "notes") renderNotes();
+  if (view === "board") workspace.innerHTML = investigation().board();
+  if (view === "extras") {
+    workspace.replaceChildren();
+    mountExtras(workspace, {
+      state: save.extras, cases: save.cases,
+      save: (next) => { save.extras = next; persist(); return save.extras; },
+      exit: () => setView("inbox"), toast, relationship: investigation().relationship,
+    });
+  }
   workspace.scrollTop = 0;
   queueTutorial(view === "inbox" ? "home" : view);
 }
@@ -317,19 +480,29 @@ function setView(view) {
 function renderHome() {
   const reqRead = state.read.includes("REQ-01");
   const presentation = caseData.presentation;
+  const ready = investigation().ready;
+  const closeable = facts.every((fact) => state.confirmedFacts.includes(fact.id));
+  const lead = state.solved ? 'data-open="END-01"' : closeable ? 'data-action="solve"'
+    : ready ? 'data-view="board"' : reqRead ? 'data-view="records"' : 'data-open="REQ-01"';
+  const label = state.solved ? "重温结案记录" : closeable ? "提交最终推理" : ready ? "继续推理" : reqRead ? "继续调查" : "阅读调查委托";
   workspace.innerHTML = `
     <section class="hero">
       <div class="hero-content">
         <p class="eyebrow-dark">${presentation.homeEyebrow}</p>
+        <span class="hero-cat" aria-hidden="true">${caseArt(caseData.id, state.solved)}</span>
         <h1>${state.solved ? presentation.solvedTitle : presentation.homeTitle}</h1>
         <p>${state.solved ? presentation.solvedBody : presentation.homeBody}</p>
         <div class="hero-actions">
-          <button class="primary-button" data-open="${state.solved ? "END-01" : "REQ-01"}">${state.solved ? "重温结案记录" : reqRead ? "继续调查" : "阅读调查委托"}</button>
+          <button class="primary-button" ${lead}>${label}</button>
           <button class="secondary-button" data-open="SYS-00">如何调查？</button>
         </div>
       </div>
     </section>
-    <div class="starter-grid" aria-label="推荐调查入口">${presentation.starterCards.map((card) => `<button class="starter-card" ${card.search ? `data-search="${escapeHtml(card.search)}"` : `data-open="${card.open}"`}><span>${card.icon}</span><span><b>${card.title}</b><small>${card.copy}</small></span></button>`).join("")}</div>`;
+    <div class="starter-grid" aria-label="推荐调查入口">${presentation.starterCards.map((card) => `<button class="starter-card" ${card.search ? `data-search="${escapeHtml(card.search)}"` : `data-open="${card.open}"`}><span>${card.icon}</span><span><b>${card.title}</b><small>${card.copy}</small></span></button>`).join("")}</div>
+    <section class="home-desk" aria-label="调查工具">
+      <button data-view="board"><b>推理板</b><small>${ready ? `${ready} 项调查等你继续` : "找证据 · 问猫咪 · 写猜想"}</small></button>
+      <button data-view="extras"><b>猫宅日常</b><small>${extrasInfo().label}</small></button>
+    </section>`;
 }
 
 function renderRecords() {
@@ -349,19 +522,20 @@ function renderRecord(id) {
   const result = engine.openRecord(state, id);
   if (!result.opened) return toast("该记录尚未解锁。");
   setState(result.state);
+  changeView("record");
   announceUnlocks(result.newIds);
-  currentView = "record";
   currentRecordId = id;
-  $$(".nav-item").forEach((button) => button.classList.remove("active"));
   const item = result.opened;
   const endingSupport = item.id === "END-01" ? donationPanel() : "";
   workspace.innerHTML = `<article class="document">
     <button class="back-button" data-view="records">← 返回记录库</button>
     <header class="document-head"><div class="document-meta"><span class="type-pill">${recordIcon(item.type)} ${escapeHtml(item.type)}</span><span>${item.id}</span></div><h1>${escapeHtml(item.title)}</h1></header>
-    <div class="document-body">${formatBody(item.body)}</div>
+    <div class="document-body">${formatBody(investigation().documentText(item), item.type === "群聊")}</div>
     ${renderPuzzle(item)}
+    ${item.id === "SYS-00" ? '<aside class="inline-tutorial"><div><b>遇到说法不一致怎么办？</b><p>读过原话和相关证据后，到推理板向猫咪出示记录，读完补充证词。还可以自由连起两份记录，标明印证、矛盾或关联，保存你的猜想。每案有一条关键连线需要主动核实。</p><button class="text-button" data-view="board">打开推理板 →</button></div></aside>' : ""}
+    <div id="record-inquiry">${!["系统", "结案"].includes(item.type) ? investigation().recordActions(item) : ""}</div>
     ${endingSupport}
-    <footer class="concept-strip"><b>本记录涉及的概念 · 首次点击收集并解锁，再次点击检索</b><div class="chip-cloud">${item.concepts.map((concept) => `<button class="chip${conceptStateClass(concept)}" data-search="${escapeHtml(concept)}">${escapeHtml(concept)}</button>`).join("")}</div></footer>
+    <footer class="concept-strip"><b>本记录涉及的概念 · 首次点击收集并解锁，再次点击检索</b><div class="chip-cloud">${engine.visibleConcepts(item.concepts, state).map((concept) => `<button class="chip${conceptStateClass(concept)}" data-search="${escapeHtml(concept)}">${escapeHtml(concept)}</button>`).join("")}</div></footer>
   </article>`;
   workspace.scrollTop = 0;
   queueTutorial("record");
@@ -371,9 +545,8 @@ function performSearch(rawQuery) {
   const sourceRecord = currentView === "record" ? getRecord(currentRecordId) : null;
   const result = engine.search(state, rawQuery);
   setState(result.state);
+  changeView("search");
   announceUnlocks(result.newIds);
-  currentView = "search";
-  $$(".nav-item").forEach((button) => button.classList.remove("active"));
   const query = result.concept || rawQuery;
   workspace.innerHTML = `${sourceRecord ? `<button class="back-button" data-open="${sourceRecord.id}">← 返回《${escapeHtml(sourceRecord.title)}》</button>` : ""}<div class="page-head"><div><p class="eyebrow-dark">SEARCH RESULT</p><h1>检索：${escapeHtml(query)}</h1></div><p>${result.concept ? `找到 ${result.results.length} 条当前有权查看的相关记录。` : "没有识别出这个概念。试试下方建议，或从已发现关键词继续。"}</p></div>
     ${result.results.length ? `<div class="record-grid">${result.results.map((item) => `<button class="record-card ${state.read.includes(item.id) ? "" : "unread"}" data-open="${item.id}"><span class="record-icon">${recordIcon(item.type)}</span><span><b>${escapeHtml(item.title)}</b><small>${escapeHtml(item.type)}</small><code>${item.id}</code></span></button>`).join("")}</div>` : `<div class="empty-state"><span>⌕</span><p>${result.suggestions.length ? "你是不是想找：" : "先阅读已有记录，寻找新的名字、地点、物品或时间。"}</p><div class="chip-cloud" style="justify-content:center">${result.suggestions.map((item) => `<button class="chip${conceptStateClass(item)}" data-search="${escapeHtml(item)}">${escapeHtml(item)}</button>`).join("")}</div></div>`}`;
@@ -405,14 +578,78 @@ function renderTimeline() {
 }
 
 function renderNotes() {
-  const visibleProfiles = profiles.filter((profile) => state.discovered.includes(profile.name));
-  workspace.innerHTML = `<div class="page-head"><div><p class="eyebrow-dark">INVESTIGATION NOTES</p><h1>调查笔记</h1></div><p>系统自动整理已经读到的角色和概念。未收集的关键词会先完成收集，带勾关键词可直接检索。</p></div>
+  const view = investigation();
+  const { visibleProfiles } = view;
+  workspace.innerHTML = `<div class="page-head"><div><p class="eyebrow-dark">INVESTIGATION NOTES</p><h1>调查笔记</h1></div><p>随着调查深入，档案会补充已经读到的线索。点击编号可重读原文。</p></div>
     <h2>角色档案</h2>
-    ${visibleProfiles.length ? `<div class="profile-grid">${visibleProfiles.map((profile) => `<article class="profile-card"><span class="profile-avatar">${profile.icon}</span><span><h3>${profile.name}</h3><small>${profile.role}</small></span><p>${profile.detail}</p></article>`).join("")}</div>` : `<div class="empty-state">阅读家庭群聊后会出现角色档案。</div>`}
+    ${visibleProfiles.length ? `<div class="profile-grid">${visibleProfiles.map(view.profileCard).join("")}</div>` : `<div class="empty-state">阅读家庭群聊后会出现角色档案。</div>`}
     <h2 style="margin-top:32px">已发现概念</h2><div class="chip-cloud">${state.discovered.map((concept) => `<button class="chip${conceptStateClass(concept)}" data-search="${escapeHtml(concept)}">${escapeHtml(concept)}</button>`).join("")}</div>`;
 }
 
+function refreshInquiry() {
+  if (currentView === "board") workspace.innerHTML = investigation().board();
+  if (currentView === "notes") renderNotes();
+  const actions = $("#record-inquiry", workspace);
+  const item = currentView === "record" && actions && getRecord(currentRecordId);
+  if (item && !["系统", "结案"].includes(item.type)) actions.innerHTML = investigation().recordActions(item);
+}
+
+function showPanel(html) {
+  if (!html) return;
+  modalContent.innerHTML = html;
+  if (!modal.open) modal.showModal();
+  modal.scrollTop = 0;
+  $(".close-button", modalContent)?.focus({ preventScroll: true });
+}
+
+function followEvidence(id) {
+  showPanel(investigation().trace(id));
+  $("[data-trace-picker]", modalContent)?.focus({ preventScroll: true });
+}
+
+function linkAction(index) {
+  return $('[data-edit-link="' + index + '"]', workspace) || $("[data-new-link]", workspace);
+}
+
+function talk(id, action, value) {
+  const witness = caseData.interviews.find((item) => item.id === id)?.witness;
+  if (!witness) return;
+  const result = engine.interview(state, id, action, value, investigation().prior(witness));
+  if (result.error && $(".form-message", modalContent)) {
+    $(".form-message", modalContent).textContent = result.error;
+    return;
+  }
+  setState(result.state);
+  refreshInquiry();
+  inquiryReturnFocus = $('[data-ask="' + id + '"]', workspace) || $('[data-open="' + id + '"]', workspace);
+  showPanel(investigation().conversation(id, result.wrong));
+}
+
+function verify(index, base = state) {
+  const result = engine.verifyLink(base, index);
+  if (result.error) return toast(result.error);
+  setState(result.state);
+  refreshInquiry();
+  inquiryReturnFocus = linkAction(index);
+  showPanel(investigation().verification(index, result.review));
+}
+
+function showMore() {
+  showPanel(`<div class="modal-inner"><div class="modal-head"><h2>更多选项</h2><button class="close-button" data-close aria-label="关闭">×</button></div>
+    <div class="more-actions"><button class="secondary-button" data-action="tutorial">操作教学</button>
+    <button class="secondary-button" data-action="settings">终端设置</button>
+    <button class="secondary-button" data-view="extras">猫宅日常</button>
+    <button class="secondary-button support-button" data-action="donate">打赏支持 ♡</button></div>
+    <p class="modal-intro">${escapeHtml($("#save-status").textContent)}</p></div>`);
+}
+
 function showHint() {
+  if (currentView === "extras") {
+    const hint = $('[data-extra="hint"]', workspace);
+    if (hint && !hint.disabled) hint.click();
+    else toast("可以在日常里打开线索，或查看这一幕的提示。");
+    return;
+  }
   if (state.solved) return toast("案件已经结案。辛苦了，调查员！");
   const stageIndex = hintStages.findIndex((stage) => !state.confirmedFacts.includes(stage.until));
   if (stageIndex < 0) return toast("证据已经齐全，可以提交最终推理了。");
@@ -429,7 +666,7 @@ function showHint() {
 
 function showHelp() {
   modalContent.innerHTML = `<div class="modal-inner"><div class="modal-head"><div><p class="eyebrow-dark">COMMAND GUIDE</p><h2>终端命令</h2></div><button class="close-button" data-close aria-label="关闭">×</button></div>
-    <div class="document-body"><p><strong>inbox</strong> 调查首页　<strong>list</strong> 已解锁记录　<strong>open ID</strong> 打开记录</p><p><strong>search 关键词</strong> 检索概念　<strong>profile 名字</strong> 查看角色　<strong>map</strong> 地图</p><p><strong>timeline</strong> 已确认时间线　<strong>notes</strong> 笔记　<strong>hint</strong> 提示　<strong>solve</strong> 最终推理　<strong>打赏</strong> 支持作者</p><p>也可直接输入任何名字、地点、时间或物品。所有核心操作都能点击完成。</p></div></div>`;
+    <div class="document-body"><p><strong>inbox</strong> 调查首页　<strong>list</strong> 已解锁记录　<strong>open ID</strong> 打开记录</p><p><strong>search 关键词</strong> 检索概念　<strong>profile 名字</strong> 查看角色　<strong>map</strong> 地图</p><p><strong>board</strong> 推理板　<strong>extras</strong> 猫宅日常　<strong>timeline</strong> 时间线　<strong>notes</strong> 笔记　<strong>hint</strong> 提示　<strong>solve</strong> 最终推理　<strong>打赏</strong> 支持作者</p><p>也可直接输入任何名字、地点、时间或物品。所有核心操作都能点击完成。</p></div></div>`;
   modal.showModal();
 }
 
@@ -473,13 +710,13 @@ function showSettings() {
 
 function showCases() {
   modalContent.innerHTML = `<div class="modal-inner"><div class="modal-head"><div><p class="eyebrow-dark">CASE ARCHIVE</p><h2>选择章节</h2></div><button class="close-button" data-close aria-label="关闭">×</button></div>
-    <p class="modal-intro">每章拥有独立的记录、检索与推理进度；字号和教学设置会跨章节保留。</p>
+    <p class="modal-intro">按顺序结案即可解锁下一章。猫咪会记住你们的谈话，证据和连线仅保存在当前章节。</p>
     <div class="case-picker">${caseCatalog.map((item) => {
       const unlocked = isCaseUnlocked(item, save.cases);
       const progress = save.cases[item.id];
       const status = !unlocked ? "尚未解锁" : progress.solved ? "已结案" : progress.read.length ? "调查中" : "新案件";
       return `<button type="button" class="case-option ${item.id === caseData.id ? "active" : ""}" data-case="${item.id}" ${unlocked ? "" : "disabled"}><span><small>CASE #${item.number} · ${item.duration}</small><b>${item.title}</b><em>${item.subtitle}</em></span><strong>${status}</strong></button>`;
-    }).join("")}</div></div>`;
+    }).join("")}<button type="button" class="case-option" data-view="extras"><span><small>番外</small><b>猫宅日常</b><em>${extrasInfo().label}</em></span><strong>进入 →</strong></button></div></div>`;
   modal.showModal();
 }
 
@@ -487,7 +724,21 @@ function showSolve() {
   const missing = solution.requiredFacts.filter((id) => !state.confirmedFacts.includes(id));
   if (state.solved) return renderRecord("END-01");
   solveOrder = scrambledEvents();
-  const lesson = inlineTutorial("solve", "用全部证据完成复盘", "先选择每道题的答案，再用 ↑↓ 调整事件顺序。核心事实未集齐时可以预览题目，但不能提交。");
+  const lesson = inlineTutorial("solve", "用全部证据完成复盘", "完成对质并核实关键连线，集齐核心事实后再选择答案、排列事件。");
+  if (missing.length) {
+    const view = investigation();
+    const progress = facts.map((fact) => {
+      const confirmed = state.confirmedFacts.includes(fact.id);
+      const { count, total } = engine.factProgress(state, fact);
+      return `<li class="${confirmed ? "confirmed" : ""}">${confirmed ? "✓ " + fact.title : `${fact.question} · ${count} / ${total} 项条件`}</li>`;
+    }).join("");
+    showPanel(`<div class="modal-inner"><div class="modal-head"><div><p class="eyebrow-dark">CASE #${caseData.number}</p><h2>结案进度</h2></div><button type="button" class="close-button" data-close aria-label="关闭">×</button></div>${lesson}
+      <p>还有 ${missing.length} 项事实需要确认。为了保留悬念，集齐后再展开完整题目和事件卡。</p>
+      <ol class="case-checklist">${progress}</ol><div class="inquiry-actions">
+      <button class="primary-button" data-view="board">推理板${view.ready ? ` · ${view.ready} 项可继续` : ""}</button>
+      <button class="secondary-button" data-view="records">查看记录</button><button class="secondary-button" data-action="hint">提示</button></div></div>`);
+    return;
+  }
   const questionHtml = solution.questions.map((question, index) => {
     if (question.type === "order") return `<div class="question"><b>${index + 1}. ${question.prompt}</b><div id="event-order" class="event-order"></div></div>`;
     if (question.type === "multiple") return `<div class="question"><b>${index + 1}. ${question.prompt}</b><div class="check-grid">${question.options.map((option) => `<label class="check-option"><input type="checkbox" name="${question.id}" value="${escapeHtml(option)}"> ${escapeHtml(option)}</label>`).join("")}</div></div>`;
@@ -495,9 +746,8 @@ function showSolve() {
   }).join("");
   modalContent.innerHTML = `<form id="solve-form" class="modal-inner"><div class="modal-head"><div><p class="eyebrow-dark">FINAL DEDUCTION</p><h2>提交最终推理</h2></div><button type="button" class="close-button" data-close aria-label="关闭">×</button></div>
     ${lesson}
-    ${missing.length ? `<div class="solve-feedback">还有 ${missing.length} 个核心事实未确认。你仍可查看题目，但需要让证词、现场与设备记录互相印证后才能提交。</div>` : ""}
     ${questionHtml}
-    <div id="solve-feedback"></div><button class="primary-button" type="submit" ${missing.length ? "disabled" : ""}>核对证据并结案</button></form>`;
+    <div id="solve-feedback"></div><button class="primary-button" type="submit">核对证据并结案</button></form>`;
   renderEventOrder();
   modal.showModal();
 }
@@ -511,7 +761,8 @@ function renderEventOrder() {
 function finishGame() {
   const presentation = caseData.presentation;
   const unlockedNext = caseCatalog.find((item) => item.unlock.caseId === caseData.id);
-  modalContent.innerHTML = `<div class="modal-inner ending"><div class="ending-icon">${presentation.endingIcon}</div><p class="eyebrow-dark">CASE CLOSED</p><h2>${presentation.endingTitle}</h2><blockquote>${presentation.endingQuote}</blockquote><p>${presentation.endingBody}</p><p>使用提示：${state.hintCount} 次　·　已读记录：${state.read.length} 条</p>${unlockedNext ? `<p class="chapter-unlocked">新章节已解锁：CASE #${unlockedNext.number}《${unlockedNext.title}》</p>` : ""}${donationPanel()}<button class="primary-button" data-close data-open="END-01">阅读完整结案记录</button>${unlockedNext ? `<button class="secondary-button" data-case="${unlockedNext.id}">进入下一章</button>` : ""}</div>`;
+  modal.scrollTop = 0;
+  modalContent.innerHTML = `<div class="modal-inner ending"><div class="ending-icon">${presentation.endingIcon}</div><p class="eyebrow-dark">CASE CLOSED</p><h2>${presentation.endingTitle}</h2><blockquote>${presentation.endingQuote}</blockquote>${formatBody(engine.endingText(state, presentation.endingBody))}<p>使用提示：${state.hintCount} 次　·　已读记录：${state.read.length} 条</p>${unlockedNext ? `<p class="chapter-unlocked">新章节已解锁：CASE #${unlockedNext.number}《${unlockedNext.title}》</p>` : `<p class="chapter-unlocked">猫宅日常 · 特别篇 #007 已解锁</p><button class="secondary-button" data-view="extras">查看特别篇</button>`}${donationPanel()}<button class="primary-button" data-close data-open="END-01">阅读完整结案记录</button>${unlockedNext ? `<button class="secondary-button" data-case="${unlockedNext.id}">进入下一章</button>` : ""}</div>`;
 }
 
 function handleCommand(raw) {
@@ -532,6 +783,8 @@ function handleCommand(raw) {
   if (["map", "地图"].includes(normalizedCommand)) return setView("map");
   if (["timeline", "时间线"].includes(normalizedCommand)) return setView("timeline");
   if (["notes", "笔记"].includes(normalizedCommand)) return setView("notes");
+  if (["board", "推理板", "对质", "连线"].includes(normalizedCommand)) return setView("board");
+  if (["extras", "日常", "番外"].includes(normalizedCommand)) return setView("extras");
   if (["hint", "提示"].includes(normalizedCommand)) return showHint();
   if (["solve", "推理", "结案"].includes(normalizedCommand)) return showSolve();
   if (["donate", "support", "打赏", "赞助", "支持"].includes(normalizedCommand)) return showDonate();
@@ -555,13 +808,18 @@ document.addEventListener("click", (event) => {
     renderTutorialStep();
     return;
   }
+  if (target.dataset.tutorialDismiss !== undefined && tutorialSession) {
+    save.preferences.tutorial.automatic = false;
+    finishTutorial(tutorialSession.topic, "已关闭自动教学，随时可从教学中心重看。");
+    return;
+  }
   if (target.dataset.tutorialSkip !== undefined && tutorialSession) {
     finishTutorial(tutorialSession.topic, "已跳过本节教学。");
     return;
   }
   if (target.dataset.tutorialStart) {
     const topic = target.dataset.tutorialStart;
-    const topicViews = { home: "inbox", records: "records", map: "map", timeline: "timeline", notes: "notes" };
+    const topicViews = { home: "inbox", records: "records", map: "map", timeline: "timeline", notes: "notes", board: "board" };
     modal.close();
     if (topicViews[topic]) setView(topicViews[topic]);
     clearTimeout(tutorialTimer);
@@ -584,19 +842,28 @@ document.addEventListener("click", (event) => {
     });
     return;
   }
-  if (target.dataset.view) setView(target.dataset.view);
+  if (target.dataset.view) return setView(target.dataset.view);
+  if (target.dataset.action === "more") return showMore();
+  if (target.dataset.ask) return showPanel(investigation().conversation(target.dataset.ask));
+  if (target.dataset.apologize) return talk(target.dataset.apologize, "apologize");
+  if (target.dataset.reply) return talk(target.dataset.id, "choose", target.dataset.reply);
+  if (target.dataset.trace !== undefined) return followEvidence(target.dataset.trace);
+  if (target.dataset.newLink !== undefined) return showPanel(investigation().editor(-1, target.dataset.newLink));
+  if (target.dataset.editLink !== undefined) return showPanel(investigation().editor(Number(target.dataset.editLink)));
+  if (target.dataset.verify !== undefined) return verify(Number(target.dataset.verify));
+  if (target.dataset.removeLink !== undefined) {
+    if (window.confirm("删除这条连线和个人猜想？已核实的事实会保留。")) {
+      const index = Number(target.dataset.removeLink);
+      setState(engine.removeLink(state, index).state);
+      refreshInquiry();
+      linkAction(Math.min(index, state.board.length - 1))?.focus();
+    }
+    return;
+  }
   if (target.dataset.case) {
     const nextCase = casesById.get(target.dataset.case);
     if (!nextCase || !isCaseUnlocked(nextCase, save.cases)) return;
-    bindCase(nextCase.id);
-    currentRecordId = null;
-    currentFilter = "全部";
-    solveOrder = scrambledEvents();
-    historyIndex = state.history.length;
-    persist();
-    if (modal.open) modal.close();
-    updateChrome();
-    setView("inbox");
+    activateCase(nextCase.id);
     toast(`已进入 CASE #${caseData.number}《${caseData.title}》。`);
     return;
   }
@@ -622,23 +889,16 @@ document.addEventListener("click", (event) => {
     toast("教学进度已重置，将重新显示首次教学。");
   }
   if (target.dataset.action === "reset-case") {
-    if (window.confirm(`确定重新开始《${caseData.title}》吗？其他章节不会受影响。`)) {
+    if (window.confirm(`重新开始《${caseData.title}》会移除本章证据、连线和猜想。已解锁章节、猫咪印象与日常进度会保留。确定吗？`)) {
       save = resetCase(save, caseData.id, engine);
-      bindCase(caseData.id);
-      persist();
-      modal.close();
-      setView("inbox");
+      activateCase(caseData.id);
       toast("当前章节已重新开始。");
     }
   }
   if (target.dataset.action === "reset-all") {
-    if (window.confirm("确定清除全部章节进度吗？此操作无法撤销。")) {
-      localStorage.removeItem(SAVE_KEY);
-      save = loadSave(localStorage, engines);
-      bindCase("case-001");
-      persist();
-      modal.close();
-      setView("inbox");
+    if (window.confirm("确定清除全部主案、猫咪印象和日常进度吗？此操作无法撤销。")) {
+      save = createSave(engines);
+      activateCase("case-001");
       toast("全部章节进度已清除。");
     }
   }
@@ -680,14 +940,28 @@ document.addEventListener("keydown", (event) => {
     controls[nextIndex].focus();
     return;
   }
-  if (event.key === "/" && document.activeElement !== commandInput && !modal.open && !tutorialSession) { event.preventDefault(); commandInput.focus(); }
-  if ((event.key === "h" || event.key === "H") && document.activeElement !== commandInput && !modal.open && !tutorialSession) showHint();
+  if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+  const editing = event.target.matches?.("input, textarea, select") || event.target.isContentEditable;
+  if (event.key === "/" && !editing && !modal.open && !tutorialSession && currentView !== "extras") { event.preventDefault(); commandInput.focus(); }
+  if ((event.key === "h" || event.key === "H") && !editing && !modal.open && !tutorialSession) showHint();
   if (event.key === "Escape" && tutorialSession) finishTutorial(tutorialSession.topic, "已跳过本节教学。");
   else if (event.key === "Escape" && modal.open) modal.close();
 });
 window.addEventListener("resize", positionTutorial);
+modal.addEventListener("close", () => {
+  if (modal.open) return;
+  // A refreshed board replaces the button that opened the dialog.
+  const focus = inquiryReturnFocus;
+  inquiryReturnFocus = null;
+  if (focus?.isConnected && (document.activeElement === document.body || modal.contains(document.activeElement))) focus.focus();
+});
 modal.addEventListener("click", (event) => { if (event.target === modal) modal.close(); });
 modal.addEventListener("change", (event) => {
+  if (event.target.matches("[data-trace-picker]")) return followEvidence(event.target.value);
+  if (event.target.matches("[data-evidence]")) {
+    event.target.closest("label").nextElementSibling.innerHTML = investigation().preview(event.target.value);
+    return;
+  }
   if (event.target.id === "font-scale") save.preferences.settings.fontScale = Number(event.target.value);
   if (event.target.id === "reduce-motion") save.preferences.settings.reducedMotion = event.target.checked;
   if (event.target.id === "automatic-tutorial") save.preferences.tutorial.automatic = event.target.checked;
@@ -695,8 +969,33 @@ modal.addEventListener("change", (event) => {
   updateChrome();
 });
 modal.addEventListener("submit", (event) => {
-  if (event.target.id !== "solve-form") return;
+  const form = event.target;
   event.preventDefault();
+  if (form.id === "interview-form") return talk(form.dataset.id, "present", form.elements.evidence.value);
+  if (form.id === "link-form") {
+    const result = engine.putLink(state, Object.fromEntries(new FormData(form)), Number(form.dataset.index));
+    if (result.error) {
+      const message = $(".form-message", form);
+      message.textContent = result.error;
+      if (result.duplicate !== undefined) {
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "text-button";
+        edit.dataset.editLink = result.duplicate;
+        edit.textContent = "编辑原连线";
+        message.append(edit);
+      }
+      return;
+    }
+    if (event.submitter?.value === "verify") return verify(result.index, result.state);
+    setState(result.state);
+    refreshInquiry();
+    modal.close();
+    linkAction(result.index)?.focus();
+    toast("连线已保存。可以在推理板上查看和核实。");
+    return;
+  }
+  if (form.id !== "solve-form" || !solution.requiredFacts.every((id) => state.confirmedFacts.includes(id))) return;
   const answer = Object.fromEntries(solution.questions.map((question) => {
     if (question.type === "single") return [question.id, $(`[data-question="${question.id}"]`).value];
     if (question.type === "multiple") return [question.id, $$(`input[name="${question.id}"]:checked`).map((input) => input.value)];
@@ -709,8 +1008,10 @@ modal.addEventListener("submit", (event) => {
   }
   const next = structuredClone(state);
   next.solved = true;
+  next.wasSolved = true;
   next.solvedAt = Date.now();
   setState(engine.recompute(next));
+  if (currentView === "inbox") renderHome();
   finishGame();
 });
 

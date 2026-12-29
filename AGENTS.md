@@ -31,11 +31,12 @@ If instructions conflict or a choice would materially affect product behavior, s
 
 ## Repository layout
 
-- `src/content/`: structured story records, profiles, locations, aliases, and answers.
-- `src/engine/`: pure search, unlock, fact, and persistence logic.
-- `src/ui/`: presentation styles.
+- `src/content/`: chapter records, puzzles and stable traits in `residents.js`. Each chapter's `inquiry.js` declares interviews, one required proof, optional links and memories.
+- `src/engine/`: pure search, unlock, conversation, evidence, fact and persistence logic.
+- `src/ui/`: presentation styles and templates. Escape player-written notes before rendering. Build the evidence map from the active board only, including unverified guesses.
+- `src/extras/`: independent daily stories and the crossover. Its public API exports `avatar`, `caseArt`, `normalizeExtras`, `extrasSummary` and `mountExtras`. See [the module guide](src/extras/README.md).
 - `test/`: Node built-in test suite.
-- `scripts/`: development server and content validation.
+- `scripts/`: local server, content validation, engine replay, optional browser checks and offline packaging.
 - `docs/`: game design, canonical story facts, and puzzle dependency documentation.
 
 ## Commands and dependencies
@@ -48,6 +49,9 @@ Type-check: not configured
 Test:       npm test
 Build:      not required (static source is deployable as-is)
 Check:      npm run check
+Browser:    npm run check:playthrough (external Playwright and Chromium, see README.md)
+Offline:    npm run package (optional external esbuild and zip)
+ZIP check:  GAME_FILE=dist/cat-help/index.html npm run check:playthrough
 ```
 
 ## Implementation standards
@@ -62,6 +66,9 @@ Check:      npm run check
 
 ## Testing and verification
 
+- Include the chapter's evidence requirements in [the investigation guide](docs/inquiry-guide.md). Keep the optional UI playthrough independent of the engine's expected answers.
+- Run `npm run check` to replay each chapter from the visible starting records. The replay uses the same search, interview, link and puzzle APIs as the app. Preserve a test for reading without confronting witnesses or verifying a proof.
+- Keep existing local saves playable. Route writes through the save session and test stale tabs, reset and unavailable storage. Never infer a dialogue choice, impression or puzzle solution from an unlocked record alone.
 - Add or update tests for every behavior change where the project has a test framework.
 - Cover the main success path, relevant edge cases, and failure behavior.
 - Prefer deterministic tests. Do not rely on real external services, wall-clock timing, or shared mutable state when a controlled substitute is practical.

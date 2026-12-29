@@ -4,8 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "package": "node scripts/package.mjs",
     "dev": "node scripts/dev-server.mjs",
     "test": "node --test",
+    "check:playthrough": "node scripts/check-playthrough.mjs",
     "check": "node scripts/validate-content.mjs && node --test"
   }
 }

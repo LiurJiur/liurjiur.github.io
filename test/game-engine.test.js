@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { replayCase } from "../scripts/replay-case.mjs";
 import { caseCatalog, isCaseUnlocked } from "../src/content/case-catalog.js";
 import { createCaseEngine, normalize } from "../src/engine/game-engine.js";
 import { createSave, LEGACY_SAVE_KEY, loadSave, resetCase, SAVE_KEY } from "../src/engine/save-store.js";
@@ -11,20 +12,6 @@ const [case001, case002, case003] = caseCatalog;
 function memoryStorage(entries = {}) {
   const values = new Map(Object.entries(entries));
   return { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key), values };
-}
-
-function completeReachability(engine) {
-  let state = engine.createInitialState();
-  let signature = "";
-  for (let pass = 0; pass < 100; pass += 1) {
-    for (const id of [...state.unlocked]) state = engine.openRecord(state, id).state;
-    for (const concept of [...state.discovered]) state = engine.search(state, concept).state;
-    for (const item of engine.caseData.records.filter((record) => record.puzzle && state.read.includes(record.id))) state = engine.search(state, item.puzzle.answer).state;
-    const next = `${state.unlocked.length}/${state.read.length}/${state.discovered.length}/${state.confirmedFacts.length}`;
-    if (next === signature) break;
-    signature = next;
-  }
-  return state;
 }
 
 test("every case exposes its five documented starting records", () => {
@@ -78,7 +65,7 @@ test("chapter two's symbol-code puzzle gates the night-snack record", () => {
 
 test("all investigation records and required facts are reachable in every case", () => {
   for (const caseData of caseCatalog) {
-    const state = completeReachability(engines.get(caseData.id));
+    const state = replayCase(engines.get(caseData.id));
     const expected = caseData.records.filter((item) => item.id !== "END-01").map((item) => item.id).sort();
     assert.deepEqual(state.unlocked.filter((id) => id !== "END-01").sort(), expected, caseData.id);
     assert.deepEqual(state.confirmedFacts.sort(), caseData.facts.map((item) => item.id).sort(), caseData.id);
@@ -148,7 +135,7 @@ test("chapter three puzzle answers unlock all three trace records", () => {
 
 test("chapter three route comparison also has a non-puzzle unlock path", () => {
   const engine = engines.get("case-003");
-  const progressed = completeReachability(engine);
+  const progressed = replayCase(engine);
   const withoutRouteAnswer = structuredClone(progressed);
   withoutRouteAnswer.collected = withoutRouteAnswer.collected.filter((item) => item !== "路线 C");
   withoutRouteAnswer.searched = withoutRouteAnswer.searched.filter((item) => item !== "路线 C");
