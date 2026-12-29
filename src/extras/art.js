@@ -125,13 +125,15 @@ function runawayBall(solved) {
     <path d="M15 151Q12 135 37 135Q64 135 59 155Q56 166 35 164Q15 166 15 151Z" fill="#282936" stroke="${outline}" stroke-width="3"/>
     <path d="M28 162V156M40 163V157" stroke="#87777a" stroke-width="2.4"/>
     <g transform="translate(${solved ? "88 145" : "143 138"}) scale(${solved ? .94 : 1}) rotate(-28)">
+      <g class="${solved ? "ball-safe" : "ball-roll"}">
       <circle r="29" fill="#df4939" stroke="#5b3029" stroke-width="4"/>
       <path d="M-26 3Q0 17 26 3" stroke="#ffb777" stroke-dasharray="4 6" stroke-width="3.5" fill="none"/>
       <path d="M-15 -12Q-9 -19 0 -19" stroke="#ff9e87" stroke-width="6" fill="none"/>
       <circle cx="26" cy="-3" r="11" fill="#ffcf61" stroke="#663e21" stroke-width="3"/>
       <path d="M26 7V-1M24 -1H28" stroke="#593420" stroke-width="3"/>
+      </g>
     </g>
-    <path d="${solved ? "M133 134C107 119 96 145 106 158C118 168 145 163 140 142" : "M77 148Q81 135 101 133C121 131 118 155 107 160Q90 165 79 158"}" fill="#282936" stroke="${outline}" stroke-width="3"/>
+    <path class="${solved ? "paw-hug" : "paw-tap"}" d="${solved ? "M133 134C107 119 96 145 106 158C118 168 145 163 140 142" : "M77 148Q81 135 101 133C121 131 118 155 107 160Q90 165 79 158"}" fill="#282936" stroke="${outline}" stroke-width="3"/>
     ${solved ? glint(146, 33) : '<path d="M138 27Q136 14 151 13C168 12 171 30 158 36Q149 40 150 47M151 58V59" fill="none" stroke="#964321" stroke-width="7"/>'}
     ${glint(22, 24, .85)}`;
 }
@@ -152,14 +154,14 @@ function snackMachine(solved) {
       <path d="M20 80H99L105 138Q105 147 95 147H21Q13 147 13 138Z" fill="#538775"/>
       <path d="M36 144V116Q36 95 59 95Q82 95 82 116V144Z" fill="#2b413d"/>
       <rect x="38" y="46" width="43" height="21" rx="7" fill="#324841"/>
-      <path d="M48 55H54M63 55H70M63 61H70" stroke="#f7c45b" stroke-width="3"/>
+      <path class="feeder-light" d="M48 55H54M63 55H70M63 61H70" stroke="#f7c45b" stroke-width="3"/>
     </g>
     ${cameo(solved ? "66" : "小流儿", 82, 48, 113, solved ? "happy" : "surprised")}
     ${cups}`;
 }
 
 function muddyGlass(solved) {
-  const paw = (x, y, scale) => `<g transform="translate(${x} ${y}) scale(${scale}) rotate(-22)" fill="#986549">
+  const paw = (x, y, scale) => `<g class="mud-print" style="animation-delay:${x * .008}s" transform="translate(${x} ${y}) scale(${scale}) rotate(-22)" fill="#986549">
     <path d="M-16 7Q-6 -8 0 -6Q6 -8 16 7C24 21 10 21 1 18C-10 21 -23 20 -16 7Z"/>
     <ellipse cx="-19" cy="-6" rx="4.5" ry="6.5" transform="rotate(-15 -19 -6)"/>
     <ellipse cx="-7" cy="-15" rx="5" ry="7"/><ellipse cx="7" cy="-15" rx="5" ry="7"/>

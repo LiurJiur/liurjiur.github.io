@@ -161,7 +161,7 @@ export function inquiryView(catalog, chapter, engine, cases) {
       <section class="board-section"><div class="board-heading"><h2>我的连线 · ${state.board.length}</h2>
         ${state.board.length ? '<button type="button" class="trace-button" data-trace="">沿线追查 ↗</button>' : ""}
         <button class="text-button" data-new-link="">＋ 添加</button></div>
-        ${state.board.map(linkCard).join("") || `<div class="board-empty"><p>可以自由连接任意两份已读记录，写下猜想。核实时只判断证据关系，笔记始终属于你。</p></div>`}
+        ${state.board.map(linkCard).join("") || `<div class="board-empty blank-board"><span class="twine" aria-hidden="true"><svg viewBox="0 0 105 56" fill="none" stroke="#8d634b" stroke-width="1.8"><rect x="6" y="9" width="32" height="40" rx="4" transform="rotate(-8 22 29)" fill="#fffdf5"/><rect x="68" y="9" width="32" height="40" rx="4" transform="rotate(7 84 29)" fill="#fffdf5"/><path d="m13 29 16-2m-15 9 10-2m51-7 17 2m-18 4 12 2"/><path class="draw-thread" stroke="#b8482b" d="M20 12Q52 35 85 12"/><circle cx="20" cy="12" r="4" fill="#ef7946"/><circle cx="85" cy="12" r="4" fill="#ef7946"/></svg></span><p>可以自由连接任意两份已读记录，写下猜想。核实时只判断证据关系，笔记始终属于你。</p></div>`}
       </section>`;
   }
 
@@ -210,8 +210,9 @@ export function inquiryView(catalog, chapter, engine, cases) {
     const nextStep = fact && success ? (state.confirmedFacts.includes(fact.id)
       ? `<p class="link-finding">已写入时间线 · ${fact.title}</p>`
       : `<p class="link-finding">关系已保存。还需要补读旁证，才能写入时间线。</p>`) : "";
-    return `<div class="modal-inner inquiry-modal">${dialogHead("EVIDENCE / REVIEW", success ? "关系已核实" : "猜想已保存")}
+    return `<div class="modal-inner inquiry-modal review-result${success ? " verified" : ""}">${dialogHead("EVIDENCE / REVIEW", success ? "关系已核实" : "猜想已保存")}
       <div class="link-pair">${recordButton(link.left)}<span class="thread"><b>${link.relation}</b></span>${recordButton(link.right)}</div>
+      ${success ? '<span class="review-seal" aria-hidden="true"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor"><circle cx="20" cy="20" r="17" stroke-width="2"/><path d="m11 20 6 6 12-13" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/></svg></span>' : ""}
       <p>${review.feedback}</p>${nextStep}
       <div class="inquiry-actions">${followUp}${success ? "" : `<button class="primary-button" data-edit-link="${index}">调整连线</button>`}<button class="secondary-button" data-view="board">查看推理板</button></div></div>`;
   }
@@ -236,7 +237,7 @@ export function inquiryView(catalog, chapter, engine, cases) {
       : `<p class="shown-evidence">你出示了 ${record(item.evidence).title}</p><p>“${item.reply}”</p>${choice ? `<p class="shown-evidence">你选择了 ${choice.text}</p><p>“${choice.reply}”</p>` : ""}`;
     if (status === "choice") body += `<div class="inquiry-actions">${item.choices.map((option) => `<button class="secondary-button" data-reply="${option.id}" data-id="${id}">${option.text}</button>`).join("")}</div>`;
     if (status === "done") body += `<div class="inquiry-actions"><button class="primary-button" data-open="${id}">${state.read.includes(id) ? "重读证词" : "阅读补充证词"}</button><button class="secondary-button" data-view="board">查看推理板</button></div>`;
-    return `<div class="modal-inner inquiry-modal">${dialogHead("INTERVIEW / " + item.source, "和" + item.witness + "对质")}
+    return `<div class="modal-inner inquiry-modal conversation" data-mood="${mood}">${dialogHead("INTERVIEW / " + item.source, "和" + item.witness + "对质")}
       <div class="witness-note"><span class="witness-face">${avatar(item.witness, mood)}</span><div><b>${item.witness}的原话</b><p>“${item.quote}”</p></div></div>${body}</div>`;
   }
 

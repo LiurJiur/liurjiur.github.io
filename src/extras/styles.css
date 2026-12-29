@@ -293,3 +293,46 @@
   .extra-actions .extra-primary { width: 100%; }
   .extra-unlock button { padding-inline: 12px; }
 }
+
+/* Each eye is drawn around its own pupil. Brows and coat markings stay put. */
+.cat-blink { transform-origin: 0 0; animation: cat-blink 5.6s var(--blink-delay) infinite; }
+.cat-ear { transform-origin: 22px 32px; animation: ear-flick 6.8s var(--blink-delay) infinite; }
+.cat-ear.right { animation-delay: calc(var(--blink-delay) - 2.4s); }
+[data-expression="curious"] .cat-gaze { animation: glance 6.4s var(--blink-delay) infinite; }
+[data-expression="wary"] .cat-ear { animation: none; }
+.charm { transform-origin: 48px 76px; animation: swing-charm 4.5s var(--blink-delay) infinite; }
+.feeder-light { animation: feeder-beacon 2.4s ease-in-out infinite; }
+.ball-roll { animation: play-ball 4.8s infinite; }
+.paw-tap { transform-origin: 82px 142px; animation: cat-tap 4.8s infinite; }
+.mud-print { animation: track-ink .54s backwards; }
+@keyframes cat-blink {
+  0%, 40%, 44%, 47%, 50%, 100% { transform: scaleY(1); }
+  42%, 48.5% { transform: scaleY(.08); }
+}
+@keyframes ear-flick {
+  0%, 71%, 79%, 100% { transform: rotate(0); }
+  74% { transform: rotate(-13deg); }
+  76% { transform: rotate(4deg); }
+}
+@keyframes glance {
+  0%, 26%, 68%, 100% { transform: translateX(0); }
+  30%, 60% { transform: translateX(-3px); }
+}
+@keyframes swing-charm {
+  0%, 55%, 82%, 100% { transform: rotate(0); }
+  60% { transform: rotate(-17deg); }
+  69% { transform: rotate(13deg); }
+  76% { transform: rotate(-6deg); }
+}
+@keyframes feeder-beacon { 50% { opacity: .28; } }
+@keyframes cat-tap {
+  0%, 12%, 29%, 100% { transform: none; }
+  17% { transform: translate(-3px, -6px) rotate(-12deg); }
+  21% { transform: translate(9px, -2px) rotate(7deg); }
+}
+@keyframes play-ball {
+  0%, 19%, 77%, 100% { transform: none; }
+  33% { transform: translate(10px,5px) rotate(24deg); }
+  55% { transform: translate(6px,3px) rotate(14deg); }
+}
+@keyframes track-ink { from { opacity: 0; } to { opacity: 1; } }

@@ -17,6 +17,25 @@ function playwright() {
   }
 }
 
+async function coverFallback(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  page.setDefaultTimeout(5000);
+  try {
+    await page.route("**/case-001.jpg", (route) => route.abort());
+    await page.goto(url);
+    await page.locator("[data-tutorial-dismiss]").click();
+    await page.locator(".cover-fallback .cat-case-art").waitFor();
+    await page.locator(".cover-art").press("Enter");
+    assert.match(await page.locator(".pet-reply").innerText(), /铃声/);
+    assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
+    await page.locator(".hero-actions .primary-button").click();
+    await page.locator(".document-head").waitFor();
+    console.log("Offline cover fallback, keyboard and system reduced motion passed");
+  } finally {
+    await page.close();
+  }
+}
+
 async function play(browser, url, width, height) {
   const mobile = width <= 720;
   const page = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile });
@@ -50,6 +69,24 @@ async function play(browser, url, width, height) {
   async function settings() {
     if (width <= 940) await tap('[data-action="more"]');
     await tap(`${width <= 940 ? "#modal" : ".top-actions"} [data-action="settings"]`);
+  }
+
+  async function checkCover(id) {
+    const before = await current();
+    const photo = $(".cover-image");
+    assert.equal(await photo.getAttribute("src"), `./pics/${id}.jpg`);
+    await photo.evaluate((image) => image.decode());
+    assert.equal(await photo.evaluate((image) => image.naturalWidth / image.naturalHeight), 1.5);
+    await tap(".cover-art");
+    const first = await $(".pet-bubble").innerText();
+    const mood = () => $(".pet-bubble .cat-portrait").getAttribute("data-expression");
+    const beforeMood = await mood();
+    await tap(".cover-art");
+    assert.notEqual(await $(".pet-bubble").innerText(), first);
+    assert.equal(beforeMood, id === "case-002" ? "sleepy" : "curious");
+    assert.equal(await mood(), id === "case-002" ? "curious" : "happy");
+    assert.deepEqual(await current(), before, "petting must not change evidence or progress");
+    await checkWidth(id);
   }
 
   async function investigate(route) {
@@ -92,6 +129,7 @@ async function play(browser, url, width, height) {
     await tap("[data-new-link]");
     await link(left, right, relation);
     assert.equal(await $("#modal h2").innerText(), "关系已核实");
+    assert.equal(await $(".review-result.verified .review-seal").count(), 1);
     await checkWidth("proof");
     await close();
   }
@@ -130,6 +168,7 @@ async function play(browser, url, width, height) {
     }
     await tap(submit);
     assert.equal((await current()).solved, true);
+    assert.equal(await $("#modal .ending-icon .cat-case-art").count(), 1);
     message(`${(await saved()).activeCaseId} solved, ${state.read.length} records read`);
   }
 
@@ -156,7 +195,16 @@ async function play(browser, url, width, height) {
     await page.setViewportSize({ width, height });
   }
   await checkWidth("home");
+  await checkCover("case-001");
+  await settings();
+  await $("#reduce-motion").check();
+  await close();
+  assert.equal(await $(".hero").evaluate((el) => el.getAnimations({ subtree: true }).length), 0);
+  await settings();
+  await $("#reduce-motion").uncheck();
+  await close();
   await tap('.hero-actions [data-open="REQ-01"]');
+  assert.equal(await $(".file-sticker .cat-case-art").count(), 1);
   await nav("records");
   await tap('.record-card[data-open="CHAT-01"]');
   assert.equal(await $(".chat-speaker").count(), 6);
@@ -177,6 +225,7 @@ async function play(browser, url, width, height) {
   await tap('[data-edit-link="0"]');
   await link("REQ-01", "CHAT-01", "关联", "重新核对");
   assert.equal(await $("#modal h2").innerText(), "猜想已保存");
+  assert.equal(await $(".review-seal").count(), 0);
   await close();
   await $('[data-edit-link="0"]:focus').waitFor();
   page.once("dialog", (dialog) => dialog.accept());
@@ -243,6 +292,7 @@ async function play(browser, url, width, height) {
   assert.match(await $(".document-body").innerText(), ending);
   await tap('[data-action="cases"]');
   await tap('#modal [data-case="case-002"]');
+  await checkCover("case-002");
 
   await investigate("雷声 REC-01");
   await nav("notes");
@@ -269,6 +319,7 @@ async function play(browser, url, width, height) {
     planner: "66", "extra-trigger": "小酒", "tag-collision": "糖心", "fifth-portion": "星星证物袋",
   }, { eaters: ["66", "小酒", "铁胆", "松花"] });
   await tap('#modal [data-case="case-003"]');
+  await checkCover("case-003");
 
   await investigate("前后爪组合 LOCK-01");
   for (const id of ["C", "C", "A", "A", "D"]) {
@@ -423,6 +474,7 @@ try {
   await once(server, "listening");
   const url = `http://127.0.0.1:${server.address().port}/`;
   const entry = process.env.GAME_FILE ? pathToFileURL(resolve(process.env.GAME_FILE)).href : url;
+  await coverFallback(browser, entry);
   await twoTabs(browser, entry);
   await play(browser, entry, 320, 568);
   await play(browser, entry, 1366, 768);

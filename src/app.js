@@ -2,6 +2,7 @@ import { caseCatalog, casesById, isCaseUnlocked } from "./content/case-catalog.j
 import { createCaseEngine, normalize } from "./engine/game-engine.js";
 import { createSave, createSaveSession, resetCase, SAVE_KEY } from "./engine/save-store.js";
 import { avatar, caseArt, extrasSummary, mountExtras } from "./extras/index.js";
+import { bindCover, coverButton, illustration } from "./ui/cover.js";
 import { inquiryView } from "./ui/inquiry.js";
 import { escapeHtml } from "./ui/format.js";
 import { validateSolution } from "./engine/solution-engine.js";
@@ -388,7 +389,12 @@ function updateChrome() {
   $("#case-stats").textContent = `已读 ${state.read.length} / ${records.length} 条记录`;
   $("#case-number").textContent = `CASE #${caseData.number}`;
   $("#case-title").textContent = caseData.title;
-  $(".case-illustration").innerHTML = avatar(caseData.presentation.mascot, state.solved ? "happy" : "curious");
+  const mascot = $(".case-illustration");
+  if (mascot.dataset.case !== caseData.id || mascot.dataset.solved !== String(state.solved)) {
+    mascot.innerHTML = avatar(caseData.presentation.mascot, state.solved ? "happy" : "curious");
+    mascot.dataset.case = caseData.id;
+    mascot.dataset.solved = String(state.solved);
+  }
   const readyCount = investigation().ready;
   $("#board-badge").textContent = readyCount;
   $("#board-badge").hidden = !readyCount;
@@ -486,10 +492,10 @@ function renderHome() {
     : ready ? 'data-view="board"' : reqRead ? 'data-view="records"' : 'data-open="REQ-01"';
   const label = state.solved ? "重温结案记录" : closeable ? "提交最终推理" : ready ? "继续推理" : reqRead ? "继续调查" : "阅读调查委托";
   workspace.innerHTML = `
-    <section class="hero">
+    <section class="hero" data-cover="${caseData.id}">
+      ${coverButton(caseData.id)}
       <div class="hero-content">
         <p class="eyebrow-dark">${presentation.homeEyebrow}</p>
-        <span class="hero-cat" aria-hidden="true">${caseArt(caseData.id, state.solved)}</span>
         <h1>${state.solved ? presentation.solvedTitle : presentation.homeTitle}</h1>
         <p>${state.solved ? presentation.solvedBody : presentation.homeBody}</p>
         <div class="hero-actions">
@@ -498,11 +504,12 @@ function renderHome() {
         </div>
       </div>
     </section>
-    <div class="starter-grid" aria-label="推荐调查入口">${presentation.starterCards.map((card) => `<button class="starter-card" ${card.search ? `data-search="${escapeHtml(card.search)}"` : `data-open="${card.open}"`}><span>${card.icon}</span><span><b>${card.title}</b><small>${card.copy}</small></span></button>`).join("")}</div>
+    <div class="starter-grid" aria-label="推荐调查入口">${presentation.starterCards.map((card) => `<button class="starter-card" ${card.search ? `data-search="${escapeHtml(card.search)}"` : `data-open="${card.open}"`}><span>${illustration(card.icon)}</span><span><b>${card.title}</b><small>${card.copy}</small></span></button>`).join("")}</div>
     <section class="home-desk" aria-label="调查工具">
       <button data-view="board"><b>推理板</b><small>${ready ? `${ready} 项调查等你继续` : "找证据 · 问猫咪 · 写猜想"}</small></button>
       <button data-view="extras"><b>猫宅日常</b><small>${extrasInfo().label}</small></button>
     </section>`;
+  bindCover(workspace, caseData.id, state.solved);
 }
 
 function renderRecords() {
@@ -527,9 +534,11 @@ function renderRecord(id) {
   currentRecordId = id;
   const item = result.opened;
   const endingSupport = item.id === "END-01" ? donationPanel() : "";
+  const sticker = ["REQ-01", "END-01"].includes(item.id)
+    ? `<span class="file-sticker">${caseArt(caseData.id, item.id === "END-01")}</span>` : "";
   workspace.innerHTML = `<article class="document">
     <button class="back-button" data-view="records">← 返回记录库</button>
-    <header class="document-head"><div class="document-meta"><span class="type-pill">${recordIcon(item.type)} ${escapeHtml(item.type)}</span><span>${item.id}</span></div><h1>${escapeHtml(item.title)}</h1></header>
+    <header class="document-head">${sticker}<div class="document-meta"><span class="type-pill">${recordIcon(item.type)} ${escapeHtml(item.type)}</span><span>${item.id}</span></div><h1>${escapeHtml(item.title)}</h1></header>
     <div class="document-body">${formatBody(investigation().documentText(item), item.type === "群聊")}</div>
     ${renderPuzzle(item)}
     ${item.id === "SYS-00" ? '<aside class="inline-tutorial"><div><b>遇到说法不一致怎么办？</b><p>读过原话和相关证据后，到推理板向猫咪出示记录，读完补充证词。还可以自由连起两份记录，标明印证、矛盾或关联，保存你的猜想。每案有一条关键连线需要主动核实。</p><button class="text-button" data-view="board">打开推理板 →</button></div></aside>' : ""}
@@ -762,7 +771,7 @@ function finishGame() {
   const presentation = caseData.presentation;
   const unlockedNext = caseCatalog.find((item) => item.unlock.caseId === caseData.id);
   modal.scrollTop = 0;
-  modalContent.innerHTML = `<div class="modal-inner ending"><div class="ending-icon">${presentation.endingIcon}</div><p class="eyebrow-dark">CASE CLOSED</p><h2>${presentation.endingTitle}</h2><blockquote>${presentation.endingQuote}</blockquote>${formatBody(engine.endingText(state, presentation.endingBody))}<p>使用提示：${state.hintCount} 次　·　已读记录：${state.read.length} 条</p>${unlockedNext ? `<p class="chapter-unlocked">新章节已解锁：CASE #${unlockedNext.number}《${unlockedNext.title}》</p>` : `<p class="chapter-unlocked">猫宅日常 · 特别篇 #007 已解锁</p><button class="secondary-button" data-view="extras">查看特别篇</button>`}${donationPanel()}<button class="primary-button" data-close data-open="END-01">阅读完整结案记录</button>${unlockedNext ? `<button class="secondary-button" data-case="${unlockedNext.id}">进入下一章</button>` : ""}</div>`;
+  modalContent.innerHTML = `<div class="modal-inner ending"><div class="ending-icon">${caseArt(caseData.id, true)}</div><p class="eyebrow-dark">CASE CLOSED</p><h2>${presentation.endingTitle}</h2><blockquote>${presentation.endingQuote}</blockquote>${formatBody(engine.endingText(state, presentation.endingBody))}<p>使用提示：${state.hintCount} 次　·　已读记录：${state.read.length} 条</p>${unlockedNext ? `<p class="chapter-unlocked">新章节已解锁：CASE #${unlockedNext.number}《${unlockedNext.title}》</p>` : `<p class="chapter-unlocked">猫宅日常 · 特别篇 #007 已解锁</p><button class="secondary-button" data-view="extras">查看特别篇</button>`}${donationPanel()}<button class="primary-button" data-close data-open="END-01">阅读完整结案记录</button>${unlockedNext ? `<button class="secondary-button" data-case="${unlockedNext.id}">进入下一章</button>` : ""}</div>`;
 }
 
 function handleCommand(raw) {

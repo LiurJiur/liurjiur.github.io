@@ -254,3 +254,38 @@
   .trace-branch .link-record { padding: 9px; }
   .trace-relation { margin-right: 8px; padding: 6px; }
 }
+
+/* Visual cues follow the existing interview and proof states. */
+.chat-line > div { animation: speech-in .32s ease-out backwards; }
+.chat-line:nth-of-type(2) > div { animation-delay: .06s; }
+.chat-line:nth-of-type(3) > div { animation-delay: .12s; }
+.chat-line:nth-of-type(n+4) > div { animation-delay: .17s; }
+.conversation .witness-face { transform-origin: 50% 90%; animation: lean-in .44s ease-out; }
+.conversation[data-mood="happy"] .witness-face { animation: happy-nod .59s ease-in-out; }
+.conversation[data-mood="wary"] .witness-face { animation: shy-away .5s ease-in-out; }
+.conversation[data-mood="wary"] .witness-note { background: #fff3e3; border-color: #ecd1ac; }
+.conversation .shown-evidence + p, .reply-error { animation: speech-in .38s ease-out both; }
+.blank-board { display: flex; align-items: center; gap: 18px; }
+.twine { flex: 0 0 80px; }
+.draw-thread { stroke-dasharray: 90; animation: spool .7s both; }
+.trace-branch::after, .thread::before { transform-origin: 0 50%; animation: stretch-thread .45s ease-in-out both; }
+.thread b, .trace-relation { animation: mark-relation .38s .17s ease-out backwards; }
+.review-result .link-pair { padding: 15px; background: #fbf2e7; border-radius: 14px; border: 1px dashed #dcb89e; }
+.review-result.verified .link-pair { background: #eaf5eb; border-color: #9ec3af; }
+.review-seal { width: 38px; height: 38px; color: #38735c; float: left; margin: 9px 10px 0 0; transform: rotate(-9deg); animation: stamp-ink .48s .24s backwards; }
+.review-seal svg { display: block; width: 100%; }
+.review-result .inquiry-actions { clear: both; }
+@media (max-width: 460px) {
+  .review-result .link-pair { padding: 8px; }
+  .review-result .link-record { padding: 8px 7px; }
+  .blank-board { flex-direction: column; gap: 8px; align-items: start; }
+  .twine { flex: none; width: 70px; }
+}
+@keyframes speech-in { from { opacity: .5; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@keyframes lean-in { 0% { transform: rotate(-8deg); } 65% { transform: rotate(4deg); } }
+@keyframes happy-nod { 30% { transform: translateY(-5px) rotate(-6deg); } 65% { transform: translateY(2px) rotate(3deg); } }
+@keyframes shy-away { 30% { transform: translate(-4px,3px) rotate(-9deg); } 65% { transform: translate(2px,1px) rotate(3deg); } }
+@keyframes spool { from { stroke-dashoffset: 90; } to { stroke-dashoffset: 0; } }
+@keyframes stretch-thread { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes mark-relation { from { opacity: .35; transform: scale(.7); } 62% { transform: scale(1.08); } }
+@keyframes stamp-ink { from { opacity: 0; transform: scale(1.65) rotate(-21deg); } 60% { opacity: 1; transform: scale(.9) rotate(-9deg); } }

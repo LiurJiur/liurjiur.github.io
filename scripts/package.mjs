@@ -21,6 +21,7 @@ if (!source.includes(entry)) throw new Error("Check the game entry before creati
 const html = source.replace(entry, '<script src="./app.js"></script>');
 const assets = [
   "src/ui/cat-favicon.svg", "src/ui/styles.css", "src/ui/inquiry.css", "src/extras/styles.css",
+  "pics/case-001.jpg", "pics/case-002.jpg", "pics/case-003.jpg",
   "pics/1751788324695_.pic_hd.jpg", "pics/1761788324696_.pic_hd.jpg",
 ];
 await mkdir(dist, { recursive: true });

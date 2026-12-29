@@ -35,6 +35,7 @@ const coats = {
 };
 
 const moods = ["neutral", "happy", "wary", "curious", "sleepy", "sad", "surprised"];
+const portraitOrder = Object.keys(coats);
 
 function eye(x, iris, mood, stroke) {
   const left = x < 48;
@@ -46,9 +47,9 @@ function eye(x, iris, mood, stroke) {
   const dx = mood === "wary" ? -2 : mood === "curious" ? 1.5 : 0;
   const brow = mood === "wary" ? "M-8 -10L6 -7" : mood === "sad" ? "M-8 -8L4 -12" : mood === "curious" && left ? "M-7 -11Q0 -16 5 -12" : "";
   return `<g transform="translate(${x} 51)">
-    <ellipse rx="${r}" ry="${r + 1}" fill="${iris}" stroke="${ink}" stroke-width="2"/>
-    <ellipse cx="${dx}" rx="${mood === "surprised" ? 5 : 3.5}" ry="6" fill="#23212a"/>
-    <circle cx="${dx - 2}" cy="-3" r="1.9" fill="white"/>
+    <g class="cat-blink"><ellipse rx="${r}" ry="${r + 1}" fill="${iris}" stroke="${ink}" stroke-width="2"/>
+    <g class="cat-gaze"><ellipse cx="${dx}" rx="${mood === "surprised" ? 5 : 3.5}" ry="6" fill="#23212a"/>
+    <circle cx="${dx - 2}" cy="-3" r="1.9" fill="white"/></g></g>
     ${brow ? `<path d="${brow}" transform="scale(${left ? 1 : -1} 1)" stroke="${stroke}" stroke-width="2.7" fill="none"/>` : ""}
   </g>`;
 }
@@ -61,8 +62,8 @@ function face(coat, mood) {
   const flat = mood === "wary" || mood === "sad";
   const leftEar = flat ? "M14 38Q4 24 9 25L32 29" : "M14 38Q11 9 17 10Q23 11 35 25";
   const ears = [false, true].map((right) => `<g transform="${right ? "translate(96 0) scale(-1 1)" : "translate(0 0)"}">
-    <path d="${leftEar}L29 40Z" fill="${(right ? coat.right : coat.left) || fur}" stroke="${ink}" stroke-width="3"/>
-    <path d="${flat ? "M14 29L19 37L26 31Z" : "M18 17L19 34L29 28Z"}" fill="#f6ac9c"/>
+    <g class="cat-ear${right ? " right" : ""}"><path d="${leftEar}L29 40Z" fill="${(right ? coat.right : coat.left) || fur}" stroke="${ink}" stroke-width="3"/>
+    <path d="${flat ? "M14 29L19 37L26 31Z" : "M18 17L19 34L29 28Z"}" fill="#f6ac9c"/></g>
   </g>`).join("");
   const accessories = {
     bell: '<circle cx="48" cy="83" r="7" fill="#f7c655" stroke-width="2.4"/><path d="M46 85H50M48 85V90" stroke-width="2"/>',
@@ -95,7 +96,7 @@ function face(coat, mood) {
       <path d="M44 59Q48 57 52 59L48 63Z" fill="${dark ? "#f6a398" : "#be746d"}" stroke-width="1.6"/>
     </g>
     <path d="M4 55L20 58M4 66L20 63M92 55L76 58M92 66L76 63" fill="none" stroke="${dark ? "#9f8f85" : ink}" stroke-width="2"/>
-    <g stroke="${ink}">${accessories[accessory] || ""}</g>
+    <g stroke="${ink}"${["star", "bell", "heart"].includes(accessory) ? ' class="charm"' : ""}>${accessories[accessory] || ""}</g>
     ${mood === "sad" ? '<path fill="#89c6e2" d="M32 59Q24 71 32 71Q40 71 32 59"/>' : ""}
     ${mood === "wary" ? '<path stroke="#434757" stroke-width="1.4" fill="#b8e0ff" d="M81 29Q72 43 81 43Q90 43 81 29"/>' : ""}
   `;
@@ -112,7 +113,7 @@ function sweeper(mood) {
     <path d="M22 70L10 82M22 70L6 74M74 70L86 82M74 70L90 74" stroke="#536d63"/>
     <path d="M8 46V60C8 88 88 88 88 60V46Z" fill="#899f99"/>
     <ellipse cx="48" cy="44" rx="40" ry="26" fill="#fffaf0"/>
-    <ellipse cx="48" cy="31" rx="12" ry="5.5" fill="#69cd93"/>
+    <ellipse class="feeder-light" cx="48" cy="31" rx="12" ry="5.5" fill="#69cd93"/>
     <rect x="20" y="43" width="56" height="20" rx="10" fill="#293a38"/>
     <path d="${display[mood]}" stroke="#abf7be" stroke-width="4" fill="none"/>
   </g>`;
@@ -122,7 +123,8 @@ export function avatar(name, mood = "neutral") {
   const key = name === "小酒" ? "小酒儿" : name === "六六" ? "66" : String(name);
   const coat = Object.hasOwn(coats, key) ? coats[key] : { fur: "#eee1c4", eye: "#73ad9c" };
   const expression = moods.includes(mood) ? mood : "neutral";
-  return `<svg class="cat-portrait" width="100%" height="100%" viewBox="0 0 96 96" aria-hidden="true" focusable="false" stroke-linejoin="round" stroke-linecap="round">
+  const blink = (portraitOrder.indexOf(key) + 1) * 4;
+  return `<svg class="cat-portrait" data-expression="${expression}" style="--blink-delay:-${blink / 10}s" width="100%" height="100%" viewBox="0 0 96 96" aria-hidden="true" focusable="false" stroke-linejoin="round" stroke-linecap="round">
     <g transform="rotate(${expression === "curious" ? -7 : 0} 48 48)">${key === "小扫" ? sweeper(expression) : face(coat, expression)}</g>
   </svg>`;
 }
